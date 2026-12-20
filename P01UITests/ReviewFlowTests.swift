@@ -1,0 +1,133 @@
+import XCTest
+
+final class ReviewFlowTests: XCTestCase {
+    @MainActor
+    func testSituationSurvivesRestartAndCanBeArchivedBySwipe() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_TEST_STORE"] = UUID().uuidString
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        XCTAssertTrue(app.navigationBars["Übersicht"].exists)
+        let tabs = app.tabBars.firstMatch
+        for tile in ["Situationen", "Hilfsmittel", "Belohnungen", "Mein Körper"] {
+            XCTAssertTrue(app.staticTexts[tile].exists)
+        }
+        app.descendants(matching: .any)["overviewPrivacy"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Datenschutz"].waitForExistence(timeout: 4))
+        tabs.buttons["Hilfsmittel"].tap()
+        tabs.buttons["Übersicht"].tap()
+        XCTAssertTrue(app.navigationBars["Übersicht"].waitForExistence(timeout: 4))
+        app.buttons["journeyAction"].tap()
+        XCTAssertTrue(app.navigationBars["Persönlicher Start"].waitForExistence(timeout: 4))
+        app.buttons["Abbrechen"].tap()
+        app.navigationBars["Konfiguration"].buttons["Fertig"].tap()
+        tabs.buttons["Hilfsmittel"].tap()
+        XCTAssertTrue(tabs.buttons["Hilfsmittel"].isSelected)
+        app.buttons["Hilfsmittel anlegen"].tap()
+        let aidName = app.textFields["Name des Hilfsmittels"]
+        aidName.tap()
+        aidName.typeText("Wasser trinken")
+        app.buttons["Speichern"].tap()
+        XCTAssertTrue(app.staticTexts["Wasser trinken"].exists)
+
+        tabs.buttons["Situationen"].tap()
+        app.buttons["Situation anlegen"].tap()
+        let situationName = app.textFields["Name der Situation"]
+        situationName.tap()
+        situationName.typeText("Kaffeepause")
+        app.switches["Wiederholungsziel"].switches.firstMatch.tap()
+        app.buttons["Speichern"].tap()
+        XCTAssertTrue(app.staticTexts["0 von 5 Erfolgen"].exists)
+
+        let situation = app.staticTexts["Kaffeepause"]
+        situation.swipeRight(velocity: .fast)
+        let record = app.buttons["Bestätigen"]
+        if !record.waitForExistence(timeout: 2) { app.buttons["Geschafft"].tap() }
+        XCTAssertTrue(record.waitForExistence(timeout: 4))
+        app.buttons["Abbrechen"].tap()
+        XCTAssertTrue(app.staticTexts["0 von 5 Erfolgen"].exists)
+
+        tabs.buttons["Übersicht"].tap()
+        let overviewCompletion = app.buttons["Erfolg erfassen: Kaffeepause"]
+        if !overviewCompletion.isHittable { app.swipeUp() }
+        overviewCompletion.tap()
+        XCTAssertTrue(record.waitForExistence(timeout: 4))
+        app.staticTexts["Wasser trinken"].tap()
+        record.tap()
+        XCTAssertTrue(app.staticTexts["1 von 5 Erfolgen"].waitForExistence(timeout: 4))
+        let feedback = app.staticTexts["Erfolg erfasst · +5 Punkte"]
+        XCTAssertTrue(feedback.exists)
+        XCTAssertTrue(feedback.waitForNonExistence(timeout: 8))
+
+        app.terminate()
+        app.launch()
+        tabs.buttons["Situationen"].tap()
+        XCTAssertFalse(app.buttons["journeyAction"].exists)
+        XCTAssertTrue(app.staticTexts["1 von 5 Erfolgen"].waitForExistence(timeout: 4))
+        situation.swipeLeft()
+        app.buttons["Archivieren"].tap()
+        XCTAssertTrue(app.staticTexts["Noch keine Situationen"].exists)
+        app.buttons["Archiv"].tap()
+        XCTAssertTrue(situation.exists)
+        tabs.buttons["Hilfsmittel"].tap()
+        XCTAssertTrue(app.staticTexts["1× eingesetzt"].exists)
+        tabs.buttons["Situationen"].tap()
+        XCTAssertTrue(app.navigationBars["Situationen"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Noch keine Situationen"].exists)
+        XCTAssertFalse(situation.exists)
+        XCTAssertFalse(app.navigationBars["Situationen"].buttons["Datenschutz"].exists)
+        tabs.buttons["Belohnungen"].tap()
+        XCTAssertTrue(tabs.buttons["Belohnungen"].isSelected)
+        XCTAssertTrue(app.staticTexts["Noch keine Belohnungen"].exists)
+        XCTAssertFalse(app.buttons["Rauchfrei-Serie starten"].exists)
+        app.buttons["Belohnung anlegen"].tap()
+        let rewardName = app.textFields["Name der Belohnung"]
+        rewardName.tap()
+        rewardName.typeText("Ein Buch")
+        app.buttons["Speichern"].tap()
+        XCTAssertTrue(app.staticTexts["Ein Buch"].waitForExistence(timeout: 4))
+        tabs.buttons["Übersicht"].tap()
+        app.navigationBars["Übersicht"].buttons["Konfiguration"].tap()
+        XCTAssertTrue(app.navigationBars["Konfiguration"].waitForExistence(timeout: 4))
+        app.descendants(matching: .any)["configurationPrivacy"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Datenschutz"].waitForExistence(timeout: 4))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Rauchfrei-Serie starten"].tap()
+        XCTAssertTrue(app.navigationBars["Persönlicher Start"].waitForExistence(timeout: 4))
+        let consumption = app.textFields["dailyConsumption"]
+        XCTAssertFalse(app.buttons["Speichern"].isEnabled)
+        consumption.tap()
+        consumption.typeText("10")
+        app.buttons["Speichern"].tap()
+        XCTAssertTrue(app.staticTexts["Rauchfrei seit"].exists)
+        XCTAssertFalse(app.buttons["Rauchfrei-Serie starten"].exists)
+        app.navigationBars["Konfiguration"].buttons["Fertig"].tap()
+        app.descendants(matching: .any)["overviewBody"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Mein Körper"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Tag 1"].exists)
+        XCTAssertTrue(tabs.buttons["Mein Körper"].isSelected)
+        tabs.buttons["Übersicht"].tap()
+        app.buttons["journeyAction"].tap()
+        XCTAssertTrue(app.staticTexts["5 von 10 Punkten zum nächsten Level"].waitForExistence(timeout: 4))
+        app.buttons["Fertig"].tap()
+        app.navigationBars["Übersicht"].buttons["Konfiguration"].tap()
+        if !app.buttons["Neu starten"].isHittable { app.swipeUp() }
+        app.buttons["Neu starten"].tap()
+        XCTAssertTrue(app.navigationBars["Neuer Start"].waitForExistence(timeout: 4))
+        app.buttons["Abbrechen"].tap()
+        XCTAssertTrue(app.staticTexts["Rauchfrei seit"].waitForExistence(timeout: 4))
+        app.buttons["Neu starten"].tap()
+        XCTAssertTrue(app.navigationBars["Neuer Start"].waitForExistence(timeout: 4))
+        app.buttons["Neu beginnen"].tap()
+        app.navigationBars["Konfiguration"].buttons["Fertig"].tap()
+        app.buttons["journeyAction"].tap()
+        XCTAssertTrue(app.staticTexts["0 von 10 Punkten zum nächsten Level"].waitForExistence(timeout: 4))
+        app.buttons["Fertig"].tap()
+        tabs.buttons["Situationen"].tap()
+        app.buttons["Archiv"].tap()
+        XCTAssertTrue(situation.exists)
+        XCTAssertTrue(app.staticTexts["0 von 5 Erfolgen"].exists)
+    }
+}
