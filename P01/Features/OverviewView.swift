@@ -13,10 +13,12 @@ struct OverviewHeader: View {
     @Binding var showProgress: Bool
     @Environment(\.dynamicTypeSize) private var textSize
 
-    var body: some View {
+    var body: some View { content(pendingPoints: 0) }
+
+    @ViewBuilder func content(pendingPoints: Int) -> some View {
             if let progress = model.progress {
                 VStack(spacing: 0) {
-                    JourneySummary(progress: progress) {
+                    JourneySummary(progress: progress, onConfigure: onConfigure, pendingPoints: pendingPoints) {
                         if progress.streakStartedAt == nil { onStart() } else { showProgress = true }
                     }
                     VStack(alignment: .leading, spacing: 16) {
@@ -29,10 +31,6 @@ struct OverviewHeader: View {
                                 .accessibilityIdentifier("overviewBody")
                         }
                         .buttonStyle(.plain)
-                        NavigationLink("Datenschutz", value: OverviewDestination.privacy)
-                            .font(.footnote)
-                            .padding(.vertical, 8)
-                            .accessibilityIdentifier("overviewPrivacy")
                     }
                     .padding(16)
                 }

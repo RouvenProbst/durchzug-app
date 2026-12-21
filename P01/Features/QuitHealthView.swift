@@ -9,6 +9,8 @@ struct QuitHealthView: View {
     private static let withdrawal = URL(string: "https://www.cancer.gov/about-cancer/causes-prevention/risk/tobacco/withdrawal-fact-sheet")!
     private static let review = URL(string: "https://doi.org/10.1080/14622200701188919")!
     private static let vaping = URL(string: "https://www.cdc.gov/tobacco/e-cigarettes/quitting.html")!
+    private static let nhs = URL(string: "https://www.nhs.uk/better-health/quit-smoking/#after-quit")!
+    private static let cancerSociety = URL(string: "https://www.cancer.org/cancer/risk-prevention/tobacco/benefits-of-quitting-smoking-over-time.html")!
 
     var body: some View {
         TimelineView(.everyMinute) { clock in
@@ -38,7 +40,9 @@ struct QuitHealthView: View {
                 ForEach(milestones.filter { (8...364).contains($0.day) }) { goalRow($0, days: days, product: product) }
             }
             if milestones.contains(.firstYear) {
-                Section("Langfristig") { goalRow(.firstYear, days: days, product: product) }
+                Section("Langfristig") {
+                    ForEach(milestones.filter { $0.day >= 365 }) { goalRow($0, days: days, product: product) }
+                }
             } else {
                 Section("Lunge und Kreislauf") {
                     Text(product == nil
@@ -54,6 +58,8 @@ struct QuitHealthView: View {
                 Link("Hughes (2007): Übersicht zum Entzugsverlauf", destination: Self.review)
                 if product?.isCombustible == true {
                     Link("WHO: Gesundheit nach dem Rauchstopp", destination: Self.who)
+                    Link("NHS: Veränderungen nach dem Rauchstopp", destination: Self.nhs)
+                    Link("American Cancer Society: Langzeitverlauf", destination: Self.cancerSociety)
                     Link("Surgeon General (2020): Evidenzbericht", destination: Self.report)
                     Link("Duncan et al. (2019): Langzeitstudie", destination: Self.cohort)
                 }
@@ -98,6 +104,8 @@ struct QuitHealthView: View {
             }
             return (product == .sticks ? "Erster Tag ohne Tabaksticks" : "Erster Tag nach dem Stopp",
                     "Verlangen, Unruhe und Konzentrationsprobleme können früh auftreten, wenn weniger Nikotin aufgenommen wird. (NCI)")
+        case .senses:
+            return ("Geruch und Geschmack", "Nach ungefähr zwei Tagen ohne Zigaretten können sich Geruchs- und Geschmackssinn verbessern. Der Zeitpunkt ist individuell. (NHS)")
         case .thirdDay:
             return ("Die ersten intensiven Tage", "Beim Tabakentzug sind Beschwerden oft in den ersten drei Tagen besonders stark. Reizbarkeit, Unruhe und Schlafprobleme sind möglich. (NCI)")
         case .firstWeek:
@@ -110,6 +118,8 @@ struct QuitHealthView: View {
             return ("Husten und Kurzatmigkeit", "Beide Beschwerden können in den ersten Monaten nachlassen. Die WHO nennt einen bis neun Monate; Tag 60 liegt in diesem Fenster und ist kein Heilungszeitpunkt. (WHO)")
         case .firstYear:
             return ("Langfristiger Schutz", "Mit der Zeit sinkt gegenüber dem Weiterrauchen das Risiko für Herz-Kreislauf-Erkrankungen und mehrere Krebsarten. Das Risiko kann gegenüber Menschen, die nie geraucht haben, noch über Jahre erhöht bleiben. (Surgeon General, Duncan et al.)")
+        case .strokeRisk:
+            return ("Schlaganfallrisiko", "Die American Cancer Society beschreibt ein sinkendes Schlaganfallrisiko in den Jahren nach dem Zigarettenstopp, unter anderem im Zeitraum von fünf bis zehn Jahren. Die Zeitmarke steht für den Beginn dieses Fensters, nicht für einen individuellen Risikowert.")
         }
     }
 }

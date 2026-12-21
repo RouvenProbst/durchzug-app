@@ -20,25 +20,41 @@ struct AidsView: View {
                     .listRowSeparator(.hidden)
                 }
                 ForEach(aids) { aid in
-                    HStack {
-                        Image(systemName: aid.icon.rawValue)
-                            .foregroundStyle(RauchfreiDesign.accent)
-                            .frame(width: 44, height: 44)
-                            .background(RauchfreiDesign.softAccent, in: RoundedRectangle(cornerRadius: 8))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(aid.name).font(.headline)
-                            Text("\(usages[aid.id, default: 0])× eingesetzt")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                    VStack(spacing: 8) {
+                        HStack {
+                            Image(systemName: aid.icon.rawValue)
+                                .foregroundStyle(RauchfreiDesign.accent)
+                                .frame(width: 44, height: 44)
+                                .background(RauchfreiDesign.softAccent, in: RoundedRectangle(cornerRadius: 8))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(aid.name).font(.headline)
+                                Text("\(usages[aid.id, default: 0])× eingesetzt")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Menu {
+                                Button("Bearbeiten", systemImage: "pencil") { draft = aid }
+                                Button("Löschen", systemImage: "trash", role: .destructive) {
+                                    withAnimation(.snappy) { pendingDelete = aid }
+                                }
+                            } label: {
+                                Label("Aktionen für \(aid.name)", systemImage: "ellipsis.circle")
+                                    .labelStyle(.iconOnly)
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
                         }
-                        Spacer()
-                        Menu {
-                            Button("Bearbeiten", systemImage: "pencil") { draft = aid }
-                            Button("Löschen", systemImage: "trash", role: .destructive) { pendingDelete = aid }
-                        } label: {
-                            Label("Aktionen für \(aid.name)", systemImage: "ellipsis.circle")
-                                .labelStyle(.iconOnly)
-                                .frame(minWidth: 44, minHeight: 44)
+                        if pendingDelete?.id == aid.id {
+                            HStack(spacing: RauchfreiDesign.iconGap) {
+                                Text("Wirklich löschen?").font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Button("Behalten") { withAnimation(.snappy) { pendingDelete = nil } }
+                                Button("Löschen", role: .destructive) {
+                                    if model.update({ $0.deleteAid(aid.id) }) { pendingDelete = nil }
+                                }
+                            }
+                            .padding(.leading, 56)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
                     .listRowBackground(RauchfreiDesign.surface)
@@ -46,21 +62,17 @@ struct AidsView: View {
             }
             .rauchfreiList()
             .navigationTitle("Hilfsmittel")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                Button(action: addAid) {
-                    Label("Hilfsmittel anlegen", systemImage: "plus")
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: addAid) {
+                        Label("Hilfsmittel anlegen", systemImage: "plus")
+                    }
                 }
             }
         }
         .sheet(item: $draft) { aid in
             AidEditor(draft: aid, onSave: save)
-        }
-        .confirmationDialog("Hilfsmittel löschen?", isPresented: Binding(
-            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-        ), titleVisibility: .visible, presenting: pendingDelete) { aid in
-            Button("Löschen", role: .destructive) { model.update { $0.deleteAid(aid.id) } }
-        } message: { aid in
-            Text("„\(aid.name)“ wird auch aus bisherigen Erfolgen entfernt. Die Erfolge und Punkte bleiben erhalten.")
         }
     }
 

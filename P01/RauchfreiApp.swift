@@ -5,6 +5,7 @@ final class AppProgress {
     private(set) var progress: QuitProgress?
     private var store: LocalProgressStore?
     var errorMessage: String?
+    var pendingRewardCelebrations: [Reward] = []
 
     init() { reload() }
 
@@ -12,8 +13,17 @@ final class AppProgress {
         do {
             let store = try LocalProgressStore.applicationStore()
             self.store = store
-            if let saved = try store.load() {
+            if var saved = try store.load() {
+                let hadLegacyRewards = saved.rewards.contains { $0.kind == .legacy }
+                saved.rewards.removeAll { $0.kind == .legacy }
+                let initializedAchievementTracking = saved.ensureAchievementTrackingStart()
+                let addedMilestones = saved.ensureMilestoneRewards()
+                let initializedRewardStarts = saved.ensureSituationRewardStarts()
+                if hadLegacyRewards || initializedAchievementTracking || addedMilestones || initializedRewardStarts {
+                    try store.save(saved)
+                }
                 progress = saved
+                pendingRewardCelebrations = saved.uncelebratedRewards()
             } else {
                 let initial = QuitProgress()
                 try store.save(initial)
@@ -25,13 +35,44 @@ final class AppProgress {
         }
     }
 
+    func refreshRewardCelebrations(now: Date = .now) {
+        guard var draft = progress else { return }
+        let added = draft.ensureMilestoneRewards()
+        let newly = draft.uncelebratedRewards(now: now).filter { reward in
+            !pendingRewardCelebrations.contains(where: { $0.id == reward.id })
+        }
+        pendingRewardCelebrations.append(contentsOf: newly)
+        if added, let store {
+            do {
+                try store.save(draft)
+                progress = draft
+            } catch {
+                errorMessage = "Neue Zeitbelohnungen konnten nicht gespeichert werden."
+            }
+        }
+    }
+
+    func celebrate(_ rewards: [Reward]) {
+        let IDs = rewards.map(\.id)
+        if update({ $0.markRewardsCelebrated(IDs) }) {
+            pendingRewardCelebrations.removeAll { IDs.contains($0.id) }
+        }
+    }
+
     @discardableResult
     func update(_ change: (inout QuitProgress) -> Void) -> Bool {
         guard var draft = progress, let store else { return false }
+        let previouslyUnlocked = Set(draft.uncelebratedRewards().map(\.id))
         change(&draft)
+        _ = draft.ensureMilestoneRewards()
+        _ = draft.ensureSituationRewardStarts()
+        let newlyUnlocked = draft.uncelebratedRewards().filter { !previouslyUnlocked.contains($0.id) }
         do {
             try store.save(draft)
             progress = draft
+            for reward in newlyUnlocked where !pendingRewardCelebrations.contains(where: { $0.id == reward.id }) {
+                pendingRewardCelebrations.append(reward)
+            }
             return true
         } catch {
             errorMessage = "Die Änderung wurde nicht gespeichert. Deine bisherigen Daten bleiben erhalten."
@@ -104,13 +145,27 @@ struct RauchfreiApp: App {
             .onChange(of: scenePhase, initial: true) { _, phase in
                 guard phase == .active else { return }
                 if model.progress == nil { model.reload() }
+                model.refreshRewardCelebrations()
                 newAchievements = model.progress?.newAchievements(at: .now) ?? []
+            }
+            .task(id: scenePhase) {
+                while scenePhase == .active, !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                    model.refreshRewardCelebrations()
+                }
             }
             .onChange(of: model.progress?.streakStartedAt) { _, _ in newAchievements = [] }
             .task(id: MilestoneSchedule(phase: scenePhase, start: model.progress?.streakStartedAt,
                                         enabled: model.progress?.milestoneNotificationsEnabled == true)) {
                 guard scenePhase == .active else { return }
                 await MilestoneNotifications.sync(for: model.progress)
+            }
+            .overlay {
+                if let reward = model.pendingRewardCelebrations.first {
+                    RewardCelebration(reward: reward) {
+                        model.celebrate([reward])
+                    }
+                }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if !newAchievements.isEmpty {

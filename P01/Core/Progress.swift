@@ -60,39 +60,6 @@ struct Completion: Codable, Identifiable, Equatable {
     var nextDifficulty: Int?
 }
 
-enum RewardPeriod: String, Codable, CaseIterable, Identifiable {
-    case week, month, halfYear, year
-
-    var id: Self { self }
-
-    var suggestedLevel: Int {
-        switch self {
-        case .week: return 5
-        case .month: return 8
-        case .halfYear: return 15
-        case .year: return 20
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .week: return "Woche"
-        case .month: return "Monat"
-        case .halfYear: return "Halbjahr"
-        case .year: return "Jahr"
-        }
-    }
-
-    func dueDate(from start: Date, calendar: Calendar) -> Date {
-        let start = calendar.startOfDay(for: start)
-        if self == .week {
-            return calendar.date(byAdding: .day, value: 7, to: start) ?? .distantFuture
-        }
-        let months = self == .month ? 1 : self == .halfYear ? 6 : 12
-        return calendar.date(byAdding: .month, value: months, to: start) ?? .distantFuture
-    }
-}
-
 enum Achievement: String, CaseIterable, Identifiable, Codable {
     case day1, day2, day3, day4, day5, day6, weekend, week1, week2
     case month1, month2, month3, month6, year1
@@ -145,20 +112,59 @@ enum Achievement: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum RewardKind: String, Codable { case situation, milestone, legacy }
+
+struct RewardRequirement: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var difficulty: Int
+    var count: Int
+}
+
 struct Reward: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
-    var period: RewardPeriod
-    var minimumLevel: Int
+    var kind: RewardKind
+    var requirements: [RewardRequirement]
+    var milestone: HealthMilestone?
+    var createdAt: Date?
     var redeemedAt: Date?
+
+    var displayName: String {
+        if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return name }
+        return milestone.map { "Belohnung · \($0.title)" } ?? "Neue Belohnung"
+    }
+
+    init(id: UUID = UUID(), name: String, kind: RewardKind = .situation,
+         requirements: [RewardRequirement] = [], milestone: HealthMilestone? = nil,
+         createdAt: Date? = nil, redeemedAt: Date? = nil) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.requirements = requirements
+        self.milestone = milestone
+        self.createdAt = createdAt
+        self.redeemedAt = redeemedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+        kind = try container.decodeIfPresent(RewardKind.self, forKey: .kind) ?? .legacy
+        requirements = try container.decodeIfPresent([RewardRequirement].self, forKey: .requirements) ?? []
+        milestone = try container.decodeIfPresent(HealthMilestone.self, forKey: .milestone)
+        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        redeemedAt = try container.decodeIfPresent(Date.self, forKey: .redeemedAt)
+    }
 }
 
-enum RewardStatus: Equatable { case locked, available, redeemed }
+enum RewardStatus: Equatable { case locked, available, reached, redeemed }
 
 struct QuitProgress: Codable, Equatable {
     let version: Int
     var timeZoneID: String
     var streakStartedAt: Date?
+    var achievementTrackingStartedAt: Date?
     var consumption: FormerConsumption?
     var acknowledgedAchievements: Set<Achievement>?
     var milestoneNotificationsEnabled: Bool?
@@ -166,10 +172,32 @@ struct QuitProgress: Codable, Equatable {
     var aids: [Aid] = []
     var completions: [Completion] = []
     var rewards: [Reward] = []
+    var celebratedRewardIDs: Set<UUID> = []
 
     init(timeZone: TimeZone = .current) {
         version = 1
         timeZoneID = timeZone.identifier
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        version = try values.decode(Int.self, forKey: .version)
+        timeZoneID = try values.decode(String.self, forKey: .timeZoneID)
+        streakStartedAt = try values.decodeIfPresent(Date.self, forKey: .streakStartedAt)
+        achievementTrackingStartedAt = try values.decodeIfPresent(Date.self, forKey: .achievementTrackingStartedAt)
+        consumption = try values.decodeIfPresent(FormerConsumption.self, forKey: .consumption)
+        acknowledgedAchievements = try values.decodeIfPresent(Set<Achievement>.self, forKey: .acknowledgedAchievements)
+        milestoneNotificationsEnabled = try values.decodeIfPresent(Bool.self, forKey: .milestoneNotificationsEnabled)
+        situations = try values.decode([Situation].self, forKey: .situations)
+        aids = try values.decode([Aid].self, forKey: .aids)
+        completions = try values.decode([Completion].self, forKey: .completions)
+        rewards = try values.decode([Reward].self, forKey: .rewards)
+        celebratedRewardIDs = try values.decodeIfPresent(Set<UUID>.self, forKey: .celebratedRewardIDs) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, timeZoneID, streakStartedAt, achievementTrackingStartedAt, consumption, acknowledgedAchievements
+        case milestoneNotificationsEnabled, situations, aids, completions, rewards, celebratedRewardIDs
     }
 
     var calendar: Calendar {
@@ -190,7 +218,9 @@ struct QuitProgress: Codable, Equatable {
 
     func hasEarned(_ achievement: Achievement, now: Date) -> Bool {
         guard let streakStartedAt else { return false }
-        return now >= achievement.dueDate(from: streakStartedAt, calendar: calendar)
+        let due = achievement.dueDate(from: streakStartedAt, calendar: calendar)
+        guard now >= due else { return false }
+        return achievementTrackingStartedAt.map { due > $0 } ?? true
     }
 
     func upcomingMilestones(at now: Date) -> [(achievement: Achievement, date: Date)] {
@@ -226,11 +256,16 @@ struct QuitProgress: Codable, Equatable {
         guard let start = streakStartedAt, weeks > 2 else { return 0 }
         let milestoneWeeks = Set(Achievement.allCases.compactMap { achievement -> Int? in
             let date = achievement.dueDate(from: start, calendar: calendar)
+            guard achievementTrackingStartedAt.map({ date > $0 }) ?? true else { return nil }
             let days = calendar.dateComponents([.day], from: start, to: date).day ?? 0
             let week = (days + 6) / 7
             return (3...weeks).contains(week) ? week : nil
         })
-        return 5 * (weeks - 2 - milestoneWeeks.count)
+        let eligibleWeeks = (3...weeks).filter { week in
+            guard let date = calendar.date(byAdding: .day, value: week * 7, to: start) else { return false }
+            return achievementTrackingStartedAt.map { date > $0 } ?? true
+        }
+        return 5 * eligibleWeeks.filter { !milestoneWeeks.contains($0) }.count
     }
 
     func level(at now: Date = .now) -> Int { LevelProgress(points: points(at: now)).level }
@@ -267,7 +302,9 @@ struct QuitProgress: Codable, Equatable {
     mutating func startStreak(on date: Date, consumption: FormerConsumption? = nil, now: Date = .now) -> Bool {
         guard streakStartedAt == nil, date <= now, consumption?.isValid != false else { return false }
         streakStartedAt = calendar.startOfDay(for: date)
+        achievementTrackingStartedAt = now
         self.consumption = consumption
+        _ = ensureMilestoneRewards()
         return true
     }
 
@@ -275,10 +312,18 @@ struct QuitProgress: Codable, Equatable {
     mutating func restartProgress(on date: Date, consumption: FormerConsumption? = nil, now: Date = .now) -> Bool {
         guard date <= now, consumption?.isValid != false else { return false }
         streakStartedAt = calendar.startOfDay(for: date)
+        achievementTrackingStartedAt = now
         self.consumption = consumption
         acknowledgedAchievements = nil
         completions.removeAll()
-        for index in rewards.indices { rewards[index].redeemedAt = nil }
+        for index in rewards.indices {
+            rewards[index].redeemedAt = nil
+            if rewards[index].kind == .situation {
+                rewards[index].createdAt = now
+            }
+        }
+        celebratedRewardIDs.removeAll()
+        _ = ensureMilestoneRewards()
         return true
     }
 
@@ -294,14 +339,121 @@ struct QuitProgress: Codable, Equatable {
         }
     }
 
-    func dueDate(for reward: Reward) -> Date? {
-        streakStartedAt.map { reward.period.dueDate(from: $0, calendar: calendar) }
+    func completionCount(difficulty: Int) -> Int {
+        completions.lazy.filter { $0.points == difficulty }.count
+    }
+
+    func completionCount(difficulty: Int, for reward: Reward) -> Int {
+        guard let start = reward.createdAt ?? rewards.first(where: { $0.id == reward.id })?.createdAt else { return 0 }
+        return completions.lazy.filter { $0.points == difficulty && $0.date >= start }.count
+    }
+
+    func progress(for reward: Reward, now: Date = .now) -> (earned: Int, target: Int) {
+        guard reward.kind == .situation else { return (0, 1) }
+        let target = max(1, reward.requirements.reduce(0) { $0 + max(1, $1.count) })
+        let earned = reward.requirements.reduce(0) { total, requirement in
+            total + min(completionCount(difficulty: requirement.difficulty, for: reward), max(1, requirement.count))
+        }
+        return (earned, target)
+    }
+
+    func healthMilestoneReached(_ milestone: HealthMilestone, now: Date = .now) -> Bool {
+        guard let start = streakStartedAt,
+              let due = calendar.date(byAdding: .day, value: milestone.day, to: start) else { return false }
+        return now >= due
     }
 
     func status(of reward: Reward, now: Date = .now) -> RewardStatus {
         if reward.redeemedAt != nil { return .redeemed }
-        guard let dueDate = dueDate(for: reward), now >= dueDate else { return .locked }
-        return level(at: now) >= reward.minimumLevel ? .available : .locked
+        let unlocked: Bool
+        switch reward.kind {
+        case .situation:
+            unlocked = !reward.requirements.isEmpty && reward.requirements.allSatisfy {
+                completionCount(difficulty: $0.difficulty, for: reward) >= max(1, $0.count)
+            }
+        case .milestone:
+            unlocked = reward.milestone.map { healthMilestoneReached($0, now: now) } ?? false
+            if unlocked && reward.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return .reached
+            }
+        case .legacy:
+            unlocked = false
+        }
+        return unlocked ? .available : .locked
+    }
+
+    func uncelebratedRewards(now: Date = .now) -> [Reward] {
+        rewards.filter { $0.kind != .legacy && status(of: $0, now: now) == .available &&
+            !celebratedRewardIDs.contains($0.id) }
+    }
+
+    @discardableResult
+    mutating func ensureAchievementTrackingStart(now: Date = .now) -> Bool {
+        guard streakStartedAt != nil, achievementTrackingStartedAt == nil else { return false }
+        achievementTrackingStartedAt = now
+        acknowledgedAchievements = []
+        return true
+    }
+
+    @discardableResult
+    mutating func ensureMilestoneRewards() -> Bool {
+        let relevant = HealthMilestone.timeline(for: consumption?.product)
+        let before = rewards
+        rewards.removeAll { reward in
+            guard reward.kind == .milestone, reward.redeemedAt == nil,
+                  let milestone = reward.milestone else { return false }
+            return !relevant.contains(milestone)
+        }
+        let existing = Set(rewards.compactMap(\.milestone))
+        let additions = relevant.filter { !existing.contains($0) }.map {
+            Reward(name: "", kind: .milestone, milestone: $0)
+        }
+        rewards.append(contentsOf: additions)
+        return before != rewards
+    }
+
+    @discardableResult
+    mutating func ensureSituationRewardStarts(now: Date = .now) -> Bool {
+        var changed = false
+        for index in rewards.indices where rewards[index].kind == .situation && rewards[index].createdAt == nil {
+            rewards[index].createdAt = now
+            changed = true
+        }
+        return changed
+    }
+
+    @discardableResult
+    mutating func saveReward(_ reward: Reward, now: Date = .now) -> Bool {
+        guard reward.kind != .legacy else { return false }
+        var saved = reward
+        if saved.kind == .situation {
+            let existing = rewards.first(where: { $0.id == saved.id })
+            saved.createdAt = existing?.createdAt ?? now
+            var seen = Set<Int>()
+            saved.requirements = saved.requirements.compactMap { requirement -> RewardRequirement? in
+                let difficulty = min(5, max(1, requirement.difficulty))
+                guard seen.insert(difficulty).inserted else { return nil }
+                return RewardRequirement(id: requirement.id, difficulty: difficulty, count: max(1, requirement.count))
+            }
+            guard !saved.requirements.isEmpty else { return false }
+            saved.milestone = nil
+        } else {
+            guard let milestone = saved.milestone else { return false }
+            saved.requirements = []
+            if let duplicate = rewards.first(where: { $0.id != saved.id && $0.milestone == milestone }) {
+                saved.id = duplicate.id
+            }
+        }
+        if let index = rewards.firstIndex(where: { $0.id == saved.id }) {
+            rewards[index] = saved
+        } else {
+            rewards.append(saved)
+        }
+        return true
+    }
+
+    mutating func markRewardsCelebrated(_ rewardIDs: [UUID]) {
+        celebratedRewardIDs.formUnion(rewardIDs)
     }
 
     mutating func redeem(_ id: UUID, now: Date = .now) -> Bool {

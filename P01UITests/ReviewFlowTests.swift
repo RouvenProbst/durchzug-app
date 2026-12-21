@@ -2,6 +2,67 @@ import XCTest
 
 final class ReviewFlowTests: XCTestCase {
     @MainActor
+    func testRewardRedemptionRequiresConfirmationAndMovesToAchieved() {
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_TEST_STORE"] = UUID().uuidString
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        let tabs = app.tabBars.firstMatch
+        tabs.buttons["Situationen"].tap()
+        app.buttons["Situation anlegen"].tap()
+        let situationName = app.textFields["Name der Situation"]
+        situationName.tap()
+        situationName.typeText("Pause")
+        app.buttons["Speichern"].tap()
+
+        tabs.buttons["Belohnungen"].tap()
+        app.buttons["Erste Belohnung anlegen"].tap()
+        let rewardName = app.textFields["Name der Belohnung"]
+        rewardName.tap()
+        rewardName.typeText("Kino")
+        app.buttons["Speichern"].tap()
+        XCTAssertTrue(app.staticTexts["0 von 5 Erfolgen"].waitForExistence(timeout: 4))
+
+        tabs.buttons["Situationen"].tap()
+        for index in 1...5 {
+            app.buttons["Erfolg erfassen: Pause"].tap()
+            app.buttons["Bestätigen"].tap()
+            if index == 5 {
+                XCTAssertTrue(app.descendants(matching: .any)["rewardCelebration"].waitForExistence(timeout: 4))
+                app.buttons["Weiter"].tap()
+            }
+        }
+
+        tabs.buttons["Belohnungen"].tap()
+        XCTAssertTrue(app.staticTexts["5 von 5 Erfolgen"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Aktionen für Kino"].exists)
+        app.buttons["Einlösen"].tap()
+        XCTAssertTrue(app.alerts["Belohnung eingelöst?"].waitForExistence(timeout: 4))
+        app.buttons["Noch nicht"].tap()
+        XCTAssertTrue(app.buttons["Einlösen"].exists)
+        app.buttons["Einlösen"].tap()
+        app.buttons["Ja, eingelöst"].tap()
+        XCTAssertTrue(app.staticTexts["Kino"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Einlösen"].exists)
+    }
+
+    @MainActor
+    func testAidsHeaderUsesCompactInlineTitle() {
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_TEST_STORE"] = UUID().uuidString
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        app.tabBars.firstMatch.buttons["Hilfsmittel"].tap()
+        let bar = app.navigationBars["Hilfsmittel"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 4))
+        let title = bar.staticTexts["Hilfsmittel"]
+        XCTAssertTrue(title.exists)
+        XCTAssertLessThan(title.frame.height, 24)
+    }
+
+    @MainActor
     func testSituationSurvivesRestartAndCanBeArchivedBySwipe() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -9,16 +70,19 @@ final class ReviewFlowTests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
 
-        XCTAssertTrue(app.navigationBars["Übersicht"].exists)
+        XCTAssertTrue(app.buttons["journeyAction"].exists)
+        XCTAssertFalse(app.navigationBars["Übersicht"].exists)
         let tabs = app.tabBars.firstMatch
         for tile in ["Situationen", "Hilfsmittel", "Belohnungen", "Mein Körper"] {
             XCTAssertTrue(app.staticTexts[tile].exists)
         }
-        app.descendants(matching: .any)["overviewPrivacy"].firstMatch.tap()
+        let overviewPrivacy = app.descendants(matching: .any)["overviewPrivacy"].firstMatch
+        if !overviewPrivacy.isHittable { app.swipeUp() }
+        overviewPrivacy.tap()
         XCTAssertTrue(app.navigationBars["Datenschutz"].waitForExistence(timeout: 4))
         tabs.buttons["Hilfsmittel"].tap()
         tabs.buttons["Übersicht"].tap()
-        XCTAssertTrue(app.navigationBars["Übersicht"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["journeyAction"].waitForExistence(timeout: 4))
         app.buttons["journeyAction"].tap()
         XCTAssertTrue(app.navigationBars["Persönlicher Start"].waitForExistence(timeout: 4))
         app.buttons["Abbrechen"].tap()
@@ -39,7 +103,7 @@ final class ReviewFlowTests: XCTestCase {
         situationName.typeText("Kaffeepause")
         app.switches["Wiederholungsziel"].switches.firstMatch.tap()
         app.buttons["Speichern"].tap()
-        XCTAssertTrue(app.staticTexts["0 von 5 Erfolgen"].exists)
+        XCTAssertTrue(app.staticTexts["0/5"].exists)
 
         let situation = app.staticTexts["Kaffeepause"]
         situation.swipeRight(velocity: .fast)
@@ -47,7 +111,7 @@ final class ReviewFlowTests: XCTestCase {
         if !record.waitForExistence(timeout: 2) { app.buttons["Geschafft"].tap() }
         XCTAssertTrue(record.waitForExistence(timeout: 4))
         app.buttons["Abbrechen"].tap()
-        XCTAssertTrue(app.staticTexts["0 von 5 Erfolgen"].exists)
+        XCTAssertTrue(app.staticTexts["0/5"].exists)
 
         tabs.buttons["Übersicht"].tap()
         let overviewCompletion = app.buttons["Erfolg erfassen: Kaffeepause"]
@@ -56,7 +120,8 @@ final class ReviewFlowTests: XCTestCase {
         XCTAssertTrue(record.waitForExistence(timeout: 4))
         app.staticTexts["Wasser trinken"].tap()
         record.tap()
-        XCTAssertTrue(app.staticTexts["1 von 5 Erfolgen"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["1/5"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["5 / 10 Punkte"].waitForExistence(timeout: 4))
         let feedback = app.staticTexts["Erfolg erfasst · +5 Punkte"]
         XCTAssertTrue(feedback.exists)
         XCTAssertTrue(feedback.waitForNonExistence(timeout: 8))
@@ -65,7 +130,7 @@ final class ReviewFlowTests: XCTestCase {
         app.launch()
         tabs.buttons["Situationen"].tap()
         XCTAssertFalse(app.buttons["journeyAction"].exists)
-        XCTAssertTrue(app.staticTexts["1 von 5 Erfolgen"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["1/5"].waitForExistence(timeout: 4))
         situation.swipeLeft()
         app.buttons["Archivieren"].tap()
         XCTAssertTrue(app.staticTexts["Noch keine Situationen"].exists)
@@ -80,16 +145,18 @@ final class ReviewFlowTests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Situationen"].buttons["Datenschutz"].exists)
         tabs.buttons["Belohnungen"].tap()
         XCTAssertTrue(tabs.buttons["Belohnungen"].isSelected)
-        XCTAssertTrue(app.staticTexts["Noch keine Belohnungen"].exists)
+        XCTAssertTrue(app.staticTexts["Noch keine Erfolgsbelohnung"].exists)
         XCTAssertFalse(app.buttons["Rauchfrei-Serie starten"].exists)
-        app.buttons["Belohnung anlegen"].tap()
+        app.buttons["Erste Belohnung anlegen"].tap()
         let rewardName = app.textFields["Name der Belohnung"]
         rewardName.tap()
         rewardName.typeText("Ein Buch")
+        XCTAssertTrue(app.staticTexts["Freischaltung"].exists)
         app.buttons["Speichern"].tap()
         XCTAssertTrue(app.staticTexts["Ein Buch"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["0 von 5 Erfolgen"].waitForExistence(timeout: 4))
         tabs.buttons["Übersicht"].tap()
-        app.navigationBars["Übersicht"].buttons["Konfiguration"].tap()
+        app.buttons["Konfiguration"].tap()
         XCTAssertTrue(app.navigationBars["Konfiguration"].waitForExistence(timeout: 4))
         app.descendants(matching: .any)["configurationPrivacy"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Datenschutz"].waitForExistence(timeout: 4))
@@ -112,7 +179,7 @@ final class ReviewFlowTests: XCTestCase {
         app.buttons["journeyAction"].tap()
         XCTAssertTrue(app.staticTexts["5 von 10 Punkten zum nächsten Level"].waitForExistence(timeout: 4))
         app.buttons["Fertig"].tap()
-        app.navigationBars["Übersicht"].buttons["Konfiguration"].tap()
+        app.buttons["Konfiguration"].tap()
         if !app.buttons["Neu starten"].isHittable { app.swipeUp() }
         app.buttons["Neu starten"].tap()
         XCTAssertTrue(app.navigationBars["Neuer Start"].waitForExistence(timeout: 4))
@@ -128,6 +195,6 @@ final class ReviewFlowTests: XCTestCase {
         tabs.buttons["Situationen"].tap()
         app.buttons["Archiv"].tap()
         XCTAssertTrue(situation.exists)
-        XCTAssertTrue(app.staticTexts["0 von 5 Erfolgen"].exists)
+        XCTAssertTrue(app.staticTexts["0/5"].exists)
     }
 }

@@ -4,7 +4,7 @@ import UserNotifications
 
 struct MilestoneNotifications {
     private static let prefix = "rauchfrei.milestone."
-    private static let logger = Logger(subsystem: "de.rauchfrei.p01", category: "Milestones")
+    private static let logger = Logger(subsystem: "de.durchzug.app", category: "Milestones")
 
     static func sync(for progress: QuitProgress?) async {
         let center = UNUserNotificationCenter.current()

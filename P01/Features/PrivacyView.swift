@@ -12,7 +12,7 @@ struct PrivacyView: View {
                 Text("Die Einträge werden nicht gesichert. Beim Gerätewechsel oder Löschen der App gehen sie verloren. Bis dahin bleiben sie gespeichert, sofern du sie nicht selbst löschst.")
             }
             Section("Gesundheit") {
-                Text("Rauchfrei ist ein persönliches Tagebuch, keine medizinische Beratung oder Behandlung. Wende dich mit medizinischen Fragen an eine Fachperson.")
+                Text("DurchZug ist ein persönliches Tagebuch, keine medizinische Beratung oder Behandlung. Wende dich mit medizinischen Fragen an eine Fachperson.")
             }
             Section {
                 Button("Alle lokalen Daten löschen", role: .destructive) { confirmReset = true }

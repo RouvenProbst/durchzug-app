@@ -1,130 +1,211 @@
 import SwiftUI
 
 struct RewardsView: View {
+    private enum RewardTab: String, CaseIterable, Identifiable {
+        case open = "Belohnungen"
+        case achieved = "Erreicht"
+        var id: Self { self }
+    }
+
     let model: AppProgress
+    @State private var selectedTab: RewardTab = .open
     @State private var draft: Reward?
     @State private var pendingDelete: Reward?
+    @State private var pendingRedeem: Reward?
 
     var body: some View {
         NavigationStack {
             if let progress = model.progress {
                 TimelineView(.periodic(from: .now, by: 60)) { clock in
                     let now = max(clock.date, Date.now)
-                    let available = progress.rewards.filter { progress.status(of: $0, now: now) == .available }
-                    let availableIDs = Set(available.map(\.id))
-                    List {
-                        if progress.rewards.isEmpty {
-                            ContentUnavailableView {
-                                Label("Noch keine Belohnungen", systemImage: "gift")
-                            } actions: {
-                                Button("Erste Belohnung anlegen", action: addReward).buttonStyle(.bordered)
-                            }
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                    let situationRewards = progress.rewards
+                        .filter { $0.kind == .situation && $0.redeemedAt == nil }
+                        .sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+                    let milestoneRewards = sortedMilestones(progress.rewards, progress: progress, now: now)
+                    let achievedRewards = progress.rewards
+                        .filter { $0.redeemedAt != nil }
+                        .sorted { ($0.redeemedAt ?? .distantPast) > ($1.redeemedAt ?? .distantPast) }
+                    VStack(spacing: 0) {
+                        Picker("Belohnungsansicht", selection: $selectedTab) {
+                            ForEach(RewardTab.allCases) { Text($0.rawValue).tag($0) }
                         }
-                        if !available.isEmpty {
-                            Section("Bereit zum Einlösen") {
-                                ForEach(available) { row($0, progress: progress, now: now) }
-                            }
-                        }
-                        ForEach(RewardPeriod.allCases) { period in
-                            let rewards = progress.rewards.filter { $0.period == period && !availableIDs.contains($0.id) }
-                            if !rewards.isEmpty {
-                                Section(period.label) {
-                                    ForEach(rewards) { reward in
-                                        row(reward, progress: progress, now: now)
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        List {
+                            if selectedTab == .open {
+                                Section("Durch Situationen") {
+                                    if situationRewards.isEmpty {
+                                        ContentUnavailableView {
+                                            Label("Noch keine Erfolgsbelohnung", systemImage: "gift")
+                                        } actions: {
+                                            Button("Erste Belohnung anlegen", action: addReward).buttonStyle(.bordered)
+                                        }
+                                    } else {
+                                        ForEach(situationRewards) { rewardRow($0, progress: progress, now: now) }
+                                    }
+                                }
+                                Section("Körper-Meilensteine") {
+                                    ForEach(milestoneRewards) { rewardRow($0, progress: progress, now: now) }
+                                }
+                            } else {
+                                Section {
+                                    if achievedRewards.isEmpty {
+                                        ContentUnavailableView("Noch nichts eingelöst", systemImage: "checkmark.seal")
+                                            .listRowBackground(Color.clear)
+                                    } else {
+                                        ForEach(achievedRewards) { rewardRow($0, progress: progress, now: now) }
                                     }
                                 }
                             }
                         }
+                        .rauchfreiList()
                     }
-                    .rauchfreiList()
+                    .background(RauchfreiDesign.canvas)
                 }
                 .navigationTitle("Belohnungen")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    Button(action: addReward) {
-                        Label("Belohnung anlegen", systemImage: "plus")
+                    if selectedTab == .open {
+                        Button(action: addReward) { Label("Belohnung anlegen", systemImage: "plus") }
                     }
                 }
             }
         }
-        .sheet(item: $draft) { reward in
-            RewardEditor(draft: reward, onSave: save)
-        }
-        .confirmationDialog("Belohnung löschen?", isPresented: Binding(
+        .sheet(item: $draft) { reward in RewardEditor(draft: reward, onSave: save) }
+        .alert("Belohnung löschen?", isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-        ), titleVisibility: .visible, presenting: pendingDelete) { reward in
+        ), presenting: pendingDelete) { reward in
+            Button("Behalten", role: .cancel) {}
             Button("Löschen", role: .destructive) {
                 model.update { $0.rewards.removeAll { $0.id == reward.id } }
             }
-        } message: { reward in
-            Text("„\(reward.name)“ wird gelöscht. Deine Punkte bleiben erhalten.")
+        } message: { Text("„\($0.displayName)“ wird aus deiner Belohnungsliste entfernt.") }
+        .alert("Belohnung eingelöst?", isPresented: Binding(
+            get: { pendingRedeem != nil }, set: { if !$0 { pendingRedeem = nil } }
+        ), presenting: pendingRedeem) { reward in
+            Button("Noch nicht", role: .cancel) {}
+            Button("Ja, eingelöst") {
+                model.update { _ = $0.redeem(reward.id) }
+                selectedTab = .achieved
+            }
+        } message: { Text("Bestätige erst, wenn du „\($0.displayName)“ tatsächlich eingelöst hast.") }
+    }
+
+    private func rewardRow(_ reward: Reward, progress: QuitProgress, now: Date) -> some View {
+        let status = progress.status(of: reward, now: now)
+        let progressValue = progress.progress(for: reward, now: now)
+        let fraction: Double
+        if reward.kind == .milestone {
+            fraction = status == .locked ? 0 : 1
+        } else {
+            fraction = Double(progressValue.earned) / Double(max(1, progressValue.target))
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: RauchfreiDesign.iconGap) {
+                Image(systemName: status == .redeemed ? "checkmark.seal.fill" : reward.kind == .milestone ? "medal.fill" : "gift.fill")
+                    .foregroundStyle(status == .available ? RauchfreiDesign.forest : RauchfreiDesign.accent)
+                    .frame(width: 44, height: 44)
+                    .background(status == .available ? RauchfreiDesign.trail : RauchfreiDesign.softAccent,
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(reward.displayName).font(.headline)
+                    if reward.kind == .situation {
+                        Text(requirementSummary(reward, progress: progress))
+                            .font(.subheadline.weight(.semibold))
+                        ForEach(reward.requirements) { requirement in
+                            let earned = min(progress.completionCount(difficulty: requirement.difficulty, for: reward), requirement.count)
+                            HStack {
+                                Text("\(requirement.count)× Schwierigkeit \(requirement.difficulty)")
+                                Spacer()
+                                Text("\(earned)/\(requirement.count)").monospacedDigit()
+                            }
+                            .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } else if let milestone = reward.milestone {
+                        let detail = status == .locked
+                            ? "Körper-Meilenstein an Tag \(milestone.day)"
+                            : status == .reached ? "Erreicht · keine persönliche Belohnung" : milestone.title
+                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    statusLabel(status)
+                }
+                Spacer(minLength: 0)
+                if reward.redeemedAt == nil {
+                    VStack(spacing: 4) {
+                        if status == .available {
+                            Button("Einlösen") { pendingRedeem = reward }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                        }
+                        if status != .available {
+                            if reward.kind == .situation {
+                                Menu {
+                                    Button("Bearbeiten", systemImage: "pencil") { draft = reward }
+                                    Button("Löschen", systemImage: "trash", role: .destructive) { pendingDelete = reward }
+                                } label: {
+                                    Label("Aktionen für \(reward.displayName)", systemImage: "ellipsis.circle")
+                                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                                }
+                            } else {
+                                Button {
+                                    draft = reward
+                                } label: {
+                                    Label("Belohnung benennen", systemImage: "pencil.circle")
+                                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(RauchfreiDesign.iconGap)
+        .progressSurface(fraction)
+        .opacity(status == .reached ? 0.48 : 1)
+        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private func requirementSummary(_ reward: Reward, progress: QuitProgress) -> String {
+        let value = progress.progress(for: reward)
+        return "\(value.earned) von \(value.target) Erfolgen"
+    }
+
+    private func statusLabel(_ status: RewardStatus) -> some View {
+        switch status {
+        case .locked: return AnyView(Label("Läuft", systemImage: "clock"))
+        case .available: return AnyView(Label("Einlösbar", systemImage: "gift.fill").foregroundStyle(RauchfreiDesign.accent))
+        case .reached: return AnyView(Label("Erreicht", systemImage: "checkmark.circle"))
+        case .redeemed: return AnyView(Label("Eingelöst", systemImage: "checkmark.circle.fill").foregroundStyle(.green))
+        }
+    }
+
+    private func sortedMilestones(_ rewards: [Reward], progress: QuitProgress, now: Date) -> [Reward] {
+        func priority(_ reward: Reward) -> Int {
+            let named = !reward.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            switch progress.status(of: reward, now: now) {
+            case .available: return 0
+            case .locked: return named ? 1 : 2
+            case .reached: return 3
+            case .redeemed: return 4
+            }
+        }
+
+        return rewards.filter { $0.kind == .milestone && $0.redeemedAt == nil }.sorted {
+            let first = priority($0)
+            let second = priority($1)
+            return first == second ? ($0.milestone?.day ?? Int.max) < ($1.milestone?.day ?? Int.max) : first < second
         }
     }
 
     private func addReward() {
-        draft = Reward(name: "", period: .week, minimumLevel: RewardPeriod.week.suggestedLevel)
+        draft = Reward(name: "", kind: .situation, requirements: [RewardRequirement(difficulty: 5, count: 5)])
     }
 
-    private func row(_ reward: Reward, progress: QuitProgress, now: Date) -> some View {
-        let status = progress.status(of: reward, now: now)
-        return HStack {
-            Image(systemName: status == .redeemed ? "checkmark.seal.fill" : "gift.fill")
-                .foregroundStyle(status == .available ? RauchfreiDesign.forest : RauchfreiDesign.accent)
-                .frame(width: 44, height: 44)
-                .background(status == .available ? RauchfreiDesign.trail : RauchfreiDesign.softAccent,
-                            in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(reward.name).font(.headline)
-                switch status {
-                case .locked:
-                    Label("Gesperrt", systemImage: "lock")
-                    if let due = progress.dueDate(for: reward) {
-                            Text(reward.minimumLevel > 1
-                                ? "Ab \(dateLabel(due, progress: progress)) und Level \(reward.minimumLevel)"
-                                : "Ab \(dateLabel(due, progress: progress))")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    } else {
-                        Text("Rauchfrei-Start noch offen").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                case .available:
-                    Label("Verfügbar", systemImage: "gift")
-                    Button("Einlösen") { model.update { _ = $0.redeem(reward.id) } }
-                        .buttonStyle(.borderedProminent)
-                case .redeemed:
-                    Label("Eingelöst", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                }
-            }
-            Spacer()
-            Menu {
-                Button("Bearbeiten", systemImage: "pencil") { draft = reward }
-                Button("Löschen", systemImage: "trash", role: .destructive) { pendingDelete = reward }
-            } label: {
-                Label("Aktionen für \(reward.name)", systemImage: "ellipsis.circle")
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-        }
-        .padding(.vertical, 3)
-        .listRowBackground(RauchfreiDesign.surface)
-    }
-
-    private func dateLabel(_ date: Date, progress: QuitProgress) -> String {
-        date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted,
-                                        locale: Locale(identifier: "de_DE"), calendar: progress.calendar,
-                                        timeZone: progress.calendar.timeZone))
-    }
-
-    private func save(_ reward: Reward) -> Bool {
-        model.update { progress in
-            if let index = progress.rewards.firstIndex(where: { $0.id == reward.id }) {
-                progress.rewards[index] = reward
-            } else {
-                progress.rewards.append(reward)
-            }
-        }
-    }
+    private func save(_ reward: Reward) -> Bool { model.update { _ = $0.saveReward(reward) } }
 }
 
 private struct RewardEditor: View {
@@ -137,25 +218,36 @@ private struct RewardEditor: View {
         NavigationStack {
             Form {
                 TextField("Name der Belohnung", text: $draft.name)
-                Picker("Zeitraum", selection: $draft.period) {
-                    ForEach(RewardPeriod.allCases) { period in Text(period.label).tag(period) }
-                }
-                .disabled(draft.redeemedAt != nil)
-                .onChange(of: draft.period) { old, new in
-                    if draft.minimumLevel == old.suggestedLevel { draft.minimumLevel = new.suggestedLevel }
-                }
-                Toggle("Mindestlevel festlegen", isOn: Binding(
-                    get: { draft.minimumLevel > 1 },
-                    set: { draft.minimumLevel = $0 ? draft.period.suggestedLevel : 1 }
-                ))
-                    .disabled(draft.redeemedAt != nil)
-                if draft.minimumLevel > 1 {
-                    Stepper("Mindestlevel: \(draft.minimumLevel)", value: $draft.minimumLevel, in: 2...999)
-                        .disabled(draft.redeemedAt != nil)
+                if draft.kind == .situation {
+                    Section("Freischaltung") {
+                        ForEach($draft.requirements) { $requirement in
+                            HStack(spacing: 12) {
+                                Picker("Schwierigkeit", selection: $requirement.difficulty) {
+                                    ForEach(1...5, id: \.self) { Text("Schwierigkeit \($0)").tag($0) }
+                                }
+                                Stepper("\(requirement.count) Erfolge", value: $requirement.count, in: 1...999)
+                            }
+                        }
+                        .onDelete { draft.requirements.remove(atOffsets: $0) }
+                        Button("Weitere Bedingung", systemImage: "plus") {
+                            let used = Set(draft.requirements.map(\.difficulty))
+                            let next = (1...5).first(where: { !used.contains($0) }) ?? 5
+                            draft.requirements.append(RewardRequirement(difficulty: next, count: 1))
+                        }
+                        .disabled(draft.requirements.count >= 5)
+                        Text("Gezählt werden nur Erfolge, die nach dem Speichern dieser Belohnung entstehen. Der gespeicherte Schwierigkeitsgrad muss passen und alle Bedingungen müssen erfüllt sein.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else if let milestone = draft.milestone {
+                    Section("Zeitliche Freischaltung") {
+                        LabeledContent("Körper-Meilenstein", value: milestone.title)
+                        Text("Der Meilenstein wird automatisch nach Zeit erreicht. Nur wenn du hier eine eigene Belohnung benennst, kannst du sie anschließend einlösen.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 if saveFailed { Text("Nicht gespeichert. Versuche es erneut.").foregroundStyle(.red) }
             }
-            .navigationTitle("Belohnung")
+            .navigationTitle(draft.kind == .milestone ? "Zeitliche Belohnung" : "Belohnung")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
@@ -164,7 +256,8 @@ private struct RewardEditor: View {
                         draft.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
                         if onSave(draft) { dismiss() } else { saveFailed = true }
                     }
-                    .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              (draft.kind == .situation && draft.requirements.isEmpty))
                 }
             }
         }

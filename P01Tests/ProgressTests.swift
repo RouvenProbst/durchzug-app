@@ -3,6 +3,89 @@ import XCTest
 @testable import ProgressCore
 
 final class ProgressTests: XCTestCase {
+    func testSituationRewardsUseStoredDifficultyAndAllRequirements() {
+        var progress = QuitProgress(timeZone: .gmt)
+        let hard = Situation(name: "Kneipe", goal: 2)
+        let easy = Situation(name: "Pause", goal: 1)
+        progress.situations = [hard, easy]
+        let reward = Reward(name: "Kino", kind: .situation, requirements: [
+            RewardRequirement(difficulty: 5, count: 2), RewardRequirement(difficulty: 4, count: 1)
+        ])
+        XCTAssertTrue(progress.saveReward(reward))
+        _ = progress.complete(hard.id, aidID: nil)
+        _ = progress.complete(hard.id, aidID: nil)
+        XCTAssertEqual(progress.progress(for: reward).earned, 2)
+        XCTAssertEqual(progress.status(of: reward), .locked)
+        _ = progress.complete(hard.id, aidID: nil)
+        XCTAssertEqual(progress.progress(for: reward).earned, 3)
+        XCTAssertEqual(progress.status(of: reward), .available)
+        XCTAssertTrue(progress.redeem(reward.id))
+        XCTAssertEqual(progress.status(of: progress.rewards[0]), .redeemed)
+    }
+
+    func testSituationRewardsOnlyCountCompletionsAfterBeingSaved() {
+        let start = Date(timeIntervalSince1970: 0)
+        var progress = QuitProgress(timeZone: .gmt)
+        let situation = Situation(name: "Pause", goal: 2)
+        let reward = Reward(name: "Kino", kind: .situation,
+                            requirements: [RewardRequirement(difficulty: 5, count: 1)])
+        progress.situations = [situation]
+        _ = progress.complete(situation.id, aidID: nil, now: start)
+        XCTAssertTrue(progress.saveReward(reward, now: start + 60))
+        let saved = progress.rewards[0]
+        XCTAssertEqual(progress.progress(for: saved).earned, 0)
+        XCTAssertEqual(progress.status(of: saved), .locked)
+        _ = progress.complete(situation.id, aidID: nil, now: start + 120)
+        XCTAssertEqual(progress.progress(for: saved).earned, 1)
+        XCTAssertEqual(progress.status(of: saved), .available)
+    }
+
+    func testOldSituationRewardsStartTrackingWhenMigrated() {
+        let start = Date(timeIntervalSince1970: 0)
+        var progress = QuitProgress(timeZone: .gmt)
+        let situation = Situation(name: "Pause", goal: 2)
+        let reward = Reward(name: "Kino", kind: .situation,
+                            requirements: [RewardRequirement(difficulty: 5, count: 1)])
+        progress.situations = [situation]
+        progress.rewards = [reward]
+        _ = progress.complete(situation.id, aidID: nil, now: start)
+        XCTAssertTrue(progress.ensureSituationRewardStarts(now: start + 60))
+        XCTAssertEqual(progress.progress(for: progress.rewards[0]).earned, 0)
+        XCTAssertFalse(progress.ensureSituationRewardStarts(now: start + 120))
+        _ = progress.complete(situation.id, aidID: nil, now: start + 120)
+        XCTAssertEqual(progress.progress(for: progress.rewards[0]).earned, 1)
+    }
+
+    func testMilestoneRewardsAreCreatedAndUnlockedFromBackdatedStart() throws {
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-01-01T00:00:00Z"))
+        let now = start + 8 * 86_400
+        var progress = QuitProgress(timeZone: .gmt)
+        progress.consumption = FormerConsumption(product: .cigarettes, unitsPerDay: 10,
+                                                  unitsPerPurchase: nil, purchasePrice: nil)
+        XCTAssertTrue(progress.ensureMilestoneRewards())
+        XCTAssertEqual(progress.rewards.count, HealthMilestone.timeline(for: .cigarettes).count)
+        XCTAssertTrue(progress.startStreak(on: start, now: start + 86_400))
+        let week = try XCTUnwrap(progress.rewards.first { $0.milestone == .firstWeek })
+        XCTAssertEqual(progress.status(of: week, now: now), .reached)
+        XCTAssertFalse(progress.redeem(week.id, now: now))
+        XCTAssertFalse(progress.uncelebratedRewards(now: now).contains(where: { $0.id == week.id }))
+        var named = week
+        named.name = "Kino"
+        XCTAssertTrue(progress.saveReward(named, now: now))
+        let saved = try XCTUnwrap(progress.rewards.first { $0.id == week.id })
+        XCTAssertEqual(progress.status(of: saved, now: now), .available)
+        XCTAssertTrue(progress.uncelebratedRewards(now: now).contains(where: { $0.id == week.id }))
+        progress.markRewardsCelebrated([week.id])
+        XCTAssertFalse(progress.uncelebratedRewards(now: now).contains(where: { $0.id == week.id }))
+    }
+
+    func testLegacyRewardsAreIgnoredWhenDecoded() throws {
+        let json = #"{"id":"00000000-0000-0000-0000-000000000010","name":"Alt","period":"week","minimumLevel":5}"#
+        let reward = try JSONDecoder().decode(Reward.self, from: Data(json.utf8))
+        XCTAssertEqual(reward.kind, .legacy)
+        XCTAssertFalse(Reward(name: "Neu", kind: .situation).requirements.isEmpty == false)
+    }
+
     func testHealthMilestonesDependOnElapsedDaysAndProduct() {
         XCTAssertFalse(HealthMilestone.circulation.isReached(after: 13))
         XCTAssertTrue(HealthMilestone.circulation.isReached(after: 14))
@@ -25,6 +108,17 @@ final class ProgressTests: XCTestCase {
         XCTAssertTrue(progress.aidUsageCounts.isEmpty)
     }
 
+    func testExistingStreakMigrationDoesNotGrantPastAchievements() {
+        let start = Date(timeIntervalSince1970: 0)
+        let now = start + 30 * 86_400
+        var progress = QuitProgress(timeZone: .gmt)
+        progress.streakStartedAt = start
+        XCTAssertTrue(progress.ensureAchievementTrackingStart(now: now))
+        XCTAssertTrue(progress.newAchievements(at: now).isEmpty)
+        XCTAssertFalse(progress.ensureAchievementTrackingStart(now: now + 86_400))
+        XCTAssertEqual(progress.newAchievements(at: now + 31 * 86_400), [.month1, .month2])
+    }
+
     func testNewAchievementsAreAcknowledgedPerRunAndPersisted() throws {
         let start = Date(timeIntervalSince1970: 0)
         let secondDay = start + 2 * 86_400
@@ -37,7 +131,8 @@ final class ProgressTests: XCTestCase {
         progress = try JSONDecoder().decode(QuitProgress.self, from: JSONEncoder().encode(progress))
         XCTAssertEqual(progress.newAchievements(at: secondDay + 86_400), [.day2, .day3])
         XCTAssertTrue(progress.restartProgress(on: start, now: secondDay))
-        XCTAssertEqual(progress.newAchievements(at: secondDay), [.day1, .day2])
+        XCTAssertTrue(progress.newAchievements(at: secondDay).isEmpty)
+        XCTAssertEqual(progress.newAchievements(at: secondDay + 86_400), [.day3])
         XCTAssertEqual(progress.milestoneNotificationsEnabled, true)
     }
 
@@ -94,24 +189,23 @@ final class ProgressTests: XCTestCase {
         XCTAssertFalse(FormerConsumption(product: .vape, unitsPerDay: 1, unitsPerPurchase: 0, purchasePrice: 8).isValid)
     }
 
-    func testAchievementsAwardBonusesAtTheirDueDatesAndUnlockRewards() throws {
+    func testAchievementsAwardBonusesAtTheirDueDates() throws {
         let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-01-30T00:00:00Z"))
         var progress = QuitProgress(timeZone: .gmt)
-        let reward = Reward(name: "Buch", period: .week, minimumLevel: 4)
         let week = start + 7 * 86_400
         XCTAssertEqual(progress.points(at: week), 0)
         XCTAssertFalse(progress.startStreak(on: week + 1, now: week))
         XCTAssertTrue(progress.startStreak(on: start + 4_000, now: week))
         XCTAssertFalse(progress.startStreak(on: week, now: week))
         XCTAssertEqual(progress.streakStartedAt, start)
-        XCTAssertEqual(progress.dueDate(for: reward), week)
         XCTAssertFalse(progress.hasEarned(.day1, now: start + 86_399))
-        XCTAssertEqual(progress.points(at: start + 86_400), 5)
-        XCTAssertEqual(progress.status(of: reward, now: week), .available)
+        XCTAssertEqual(progress.points(at: start + 86_400), 0)
         let year = Achievement.year1.dueDate(from: start, calendar: progress.calendar)
-        let total = Achievement.allCases.reduce(0) { $0 + $1.details.points }
-        XCTAssertEqual(progress.points(at: year - 1) - progress.routineBonus(at: year - 1), total - Achievement.year1.details.points)
-        XCTAssertEqual(progress.points(at: year) - progress.routineBonus(at: year), total)
+        let eligible = Achievement.allCases.filter { $0.dueDate(from: start, calendar: progress.calendar) > week }
+        let eligibleBeforeYear = eligible.filter { $0 != .year1 }.reduce(0) { $0 + $1.details.points }
+        let eligibleTotal = eligible.reduce(0) { $0 + $1.details.points }
+        XCTAssertEqual(progress.points(at: year - 1) - progress.routineBonus(at: year - 1), eligibleBeforeYear)
+        XCTAssertEqual(progress.points(at: year) - progress.routineBonus(at: year), eligibleTotal)
         XCTAssertEqual(progress.points(at: year + 1), progress.points(at: year))
     }
 
@@ -122,16 +216,51 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(Achievement.weekend.dueDate(from: saturday + 1, calendar: progress.calendar), saturday + 9 * 86_400)
     }
 
+    func testRestartResetsRewardProgressAndRedemptions() {
+        let start = Date(timeIntervalSince1970: 0)
+        var progress = QuitProgress(timeZone: .gmt)
+        let situation = Situation(name: "Pause", goal: 2)
+        let reward = Reward(name: "Kino", kind: .situation,
+                            requirements: [RewardRequirement(difficulty: 5, count: 1)])
+        progress.situations = [situation]
+        XCTAssertTrue(progress.saveReward(reward, now: start))
+        _ = progress.complete(situation.id, aidID: nil, now: start + 60)
+        XCTAssertTrue(progress.redeem(reward.id, now: start + 120))
+        XCTAssertTrue(progress.restartProgress(on: start + 120, now: start + 120))
+        let reset = progress.rewards[0]
+        XCTAssertNil(reset.redeemedAt)
+        XCTAssertEqual(reset.createdAt, start + 120)
+        XCTAssertEqual(progress.progress(for: reset, now: start + 120).earned, 0)
+        XCTAssertEqual(progress.status(of: reset, now: start + 120), .locked)
+    }
+
+    func testProductChangeRemovesIrrelevantOpenBodyRewards() {
+        let start = Date(timeIntervalSince1970: 0)
+        var progress = QuitProgress(timeZone: .gmt)
+        progress.consumption = FormerConsumption(product: .cigarettes, unitsPerDay: 10,
+                                                  unitsPerPurchase: nil, purchasePrice: nil)
+        XCTAssertTrue(progress.ensureMilestoneRewards())
+        let breathing = Reward(name: "Sauna", kind: .milestone, milestone: .breathing)
+        XCTAssertTrue(progress.saveReward(breathing, now: start))
+        progress.consumption = FormerConsumption(product: .vape, unitsPerDay: 1,
+                                                  unitsPerPurchase: nil, purchasePrice: nil)
+        XCTAssertTrue(progress.ensureMilestoneRewards())
+        XCTAssertEqual(Set(progress.rewards.compactMap(\.milestone)),
+                       Set(HealthMilestone.timeline(for: .vape)))
+        XCTAssertFalse(progress.rewards.contains(where: { $0.milestone == .breathing }))
+    }
+
     func testRestartClearsProgressButKeepsPersonalEntries() throws {
         let start = Date(timeIntervalSince1970: 0)
         let restart = start + 14 * 86_400
         var progress = QuitProgress(timeZone: .gmt)
         let situation = Situation(name: "Pause", goal: 2, archived: false)
         let aid = Aid(name: "Wasser", icon: .drop)
-        let reward = Reward(name: "Buch", period: .week, minimumLevel: 2)
+        let reward = Reward(name: "Buch", kind: .situation,
+                            requirements: [RewardRequirement(difficulty: 5, count: 1)])
         progress.situations = [situation]
         progress.aids = [aid]
-        progress.rewards = [reward]
+        XCTAssertTrue(progress.saveReward(reward, now: start))
         progress.startStreak(on: start, now: start)
         XCTAssertEqual(progress.complete(situation.id, aidID: aid.id, now: start)?.points, 5)
         XCTAssertTrue(progress.redeem(reward.id, now: restart))
@@ -141,13 +270,15 @@ final class ProgressTests: XCTestCase {
         XCTAssertTrue(progress.restartProgress(on: restart, now: restart))
         XCTAssertEqual(progress.situations, [situation])
         XCTAssertEqual(progress.aids, [aid])
-        XCTAssertEqual(progress.rewards, [reward])
+        XCTAssertTrue(progress.rewards.contains(where: { $0.id == reward.id }))
+        XCTAssertEqual(progress.rewards.filter { $0.kind == .situation }.count, 1)
         XCTAssertEqual(progress.streakStartedAt, restart)
         XCTAssertEqual(progress.points(at: restart), 0)
         XCTAssertEqual(progress.level(at: restart), 1)
         XCTAssertEqual(progress.complete(situation.id, aidID: nil, now: restart)?.points, 5)
         XCTAssertTrue(progress.restartProgress(on: restart - 7 * 86_400, now: restart))
-        XCTAssertTrue(progress.hasEarned(.week1, now: restart))
+        XCTAssertFalse(progress.hasEarned(.week1, now: restart))
+        XCTAssertTrue(progress.hasEarned(.week2, now: restart + 7 * 86_400))
     }
 
     func testLegacyProgressRetainsOldPointsWithoutStartingAStreak() throws {
@@ -236,40 +367,6 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(progress.level(), 1)
     }
 
-    func testCalendarPeriodsClampMonthEndAndUseCalendarDaysAcrossDST() throws {
-        let zone = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 0) throws -> Date {
-            try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour)))
-        }
-        let january = try date(2024, 1, 31, hour: 17)
-        XCTAssertEqual(RewardPeriod.month.dueDate(from: january, calendar: calendar), try date(2024, 2, 29))
-        XCTAssertEqual(RewardPeriod.year.dueDate(from: try date(2024, 2, 29), calendar: calendar), try date(2025, 2, 28))
-        XCTAssertEqual(RewardPeriod.halfYear.dueDate(from: try date(2026, 8, 31), calendar: calendar), try date(2027, 2, 28))
-        XCTAssertEqual(RewardPeriod.week.dueDate(from: try date(2026, 3, 26), calendar: calendar), try date(2026, 4, 2))
-    }
-
-    func testRewardRequiresBothCriteriaAndCanOnlyBeRedeemedOnce() throws {
-        let start = Date(timeIntervalSince1970: 0)
-        var progress = QuitProgress(timeZone: .gmt)
-        let reward = Reward(name: "Buch", period: .week, minimumLevel: 7)
-        XCTAssertNil(progress.dueDate(for: reward))
-        progress.startStreak(on: start, now: start)
-        let due = try XCTUnwrap(progress.dueDate(for: reward))
-        progress.rewards = [reward]
-        XCTAssertFalse(progress.redeem(reward.id, now: due))
-        let situation = Situation(name: "Pause", goal: nil)
-        progress.situations = [situation]
-        for _ in 1...4 { _ = progress.complete(situation.id, aidID: nil, now: due) }
-        XCTAssertEqual(progress.status(of: reward, now: due - 1), .locked)
-        XCTAssertEqual(progress.status(of: reward, now: due), .available)
-        XCTAssertTrue(progress.redeem(reward.id, now: due))
-        XCTAssertFalse(progress.redeem(reward.id, now: due + 1))
-        XCTAssertEqual(progress.points(at: due), 90)
-        progress.deleteSituation(situation.id)
-        XCTAssertEqual(progress.status(of: progress.rewards[0], now: due), .redeemed)
-    }
 
     func testStorageRoundTripAndErasure() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

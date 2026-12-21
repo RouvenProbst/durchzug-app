@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct SituationsView: View {
+    private struct StarFlight: Identifiable {
+        let id: UUID
+        let origin: CGPoint?
+    }
+
     private enum Sheet: Identifiable {
         case edit(Situation?), complete(Situation)
 
@@ -21,13 +26,21 @@ struct SituationsView: View {
     @State private var pendingDelete: Situation?
     @State private var lastCompletion: Completion?
     @State private var overviewPath: [OverviewDestination] = []
+    @State private var starFrames: [UUID: CGRect] = [:]
+    @State private var barFrame: CGRect?
+    @State private var queuedFlight: StarFlight?
+    @State private var flight: StarFlight?
+    @State private var flyingStar: CGPoint?
+    @State private var pendingPoints = 0
 
     var body: some View {
         NavigationStack(path: $overviewPath) {
             if let progress = model.progress {
+                ScrollViewReader { scroll in
                 List {
                     if let overview {
-                        overview
+                        overview.content(pendingPoints: pendingPoints)
+                            .id("journey-top")
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
@@ -62,18 +75,74 @@ struct SituationsView: View {
                         .listRowSeparator(.hidden)
                     }
                     if !situations.isEmpty {
-                        Section(showArchive ? "Archivierte Situationen" : "Deine Situationen") {
+                        Section {
                             ForEach(situations) { situation in
                                 row(situation, round: situation.round(in: histories[situation.id, default: []]))
                             }
                         }
                     }
+                    if overview != nil {
+                        NavigationLink("Datenschutz", value: OverviewDestination.privacy)
+                            .font(.footnote)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .accessibilityIdentifier("overviewPrivacy")
+                    }
                 }
                 .listStyle(.plain)
                 .rauchfreiList()
-                .navigationTitle(overview != nil ? "Übersicht" : showArchive ? "Archiv" : "Situationen")
+                .overlay(alignment: .top) {
+                    if overview != nil {
+                        GeometryReader { geometry in
+                            RauchfreiDesign.forest
+                                .frame(height: geometry.safeAreaInsets.top)
+                                .offset(y: -geometry.safeAreaInsets.top)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .overlay {
+                    if let flyingStar {
+                        Image(systemName: "star.fill")
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(RauchfreiDesign.trail)
+                            .shadow(color: RauchfreiDesign.forest.opacity(0.45), radius: 3)
+                            .position(flyingStar)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .coordinateSpace(name: "journey")
+                .onPreferenceChange(JourneyBarFrame.self) { barFrame = $0 }
+                .onPreferenceChange(SituationStarFrames.self) { starFrames = $0 }
+                .task(id: flight?.id) {
+                    guard let flight else { return }
+                    flyingStar = flight.origin.map { CGPoint(x: $0.x, y: max(15, $0.y)) }
+                    if barFrame == nil || (barFrame?.minY ?? 0) < 0 {
+                        withAnimation(.easeOut(duration: 0.28)) { scroll.scrollTo("journey-top", anchor: .top) }
+                        do { try await Task.sleep(for: .milliseconds(330)) } catch { return }
+                    }
+                    if let barFrame {
+                        if flyingStar == nil { flyingStar = CGPoint(x: barFrame.midX, y: barFrame.maxY + 60) }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.easeInOut(duration: 0.36)) {
+                            flyingStar = CGPoint(x: barFrame.midX, y: barFrame.maxY - 2)
+                        }
+                        do { try await Task.sleep(for: .milliseconds(360)) } catch { return }
+                    }
+                    flyingStar = nil
+                    withAnimation(.easeOut(duration: 0.35)) { pendingPoints = 0 }
+                    self.flight = nil
+                }
+                }
+                .navigationTitle(overview != nil ? "" : showArchive ? "Archiv" : "Situationen")
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: OverviewDestination.self) { _ in PrivacyView(model: model) }
+                .toolbar(overview == nil ? .visible : .hidden, for: .navigationBar)
+                .navigationDestination(for: OverviewDestination.self) { _ in
+                    PrivacyView(model: model).toolbar(.visible, for: .navigationBar)
+                }
                 .toolbar {
                     if overview == nil {
                         ToolbarItem(placement: .topBarLeading) {
@@ -83,11 +152,7 @@ struct SituationsView: View {
                             }
                         }
                     }
-                    if let overview {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(action: overview.onConfigure) { Label("Konfiguration", systemImage: "gearshape") }
-                        }
-                    } else if !showArchive {
+                    if overview == nil && !showArchive {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button { sheet = .edit(nil) } label: { Label("Situation anlegen", systemImage: "plus") }
                         }
@@ -101,6 +166,10 @@ struct SituationsView: View {
                 overviewPath.removeAll()
                 showArchive = false
                 lastCompletion = nil
+                queuedFlight = nil
+                flight = nil
+                flyingStar = nil
+                pendingPoints = 0
             }
         }
         .task(id: lastCompletion?.id) {
@@ -111,7 +180,10 @@ struct SituationsView: View {
             }
         }
         .sensoryFeedback(.success, trigger: lastCompletion?.id) { _, current in current != nil }
-        .sheet(item: $sheet) { sheet in
+        .sheet(item: $sheet, onDismiss: {
+            flight = queuedFlight
+            queuedFlight = nil
+        }) { sheet in
             switch sheet {
             case .edit(let situation):
                 SituationEditor(situation: situation, onSave: save)
@@ -123,57 +195,92 @@ struct SituationsView: View {
                 }
             }
         }
-        .confirmationDialog("Situation endgültig löschen?", isPresented: Binding(
-            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-        ), titleVisibility: .visible, presenting: pendingDelete) { situation in
-            Button("Löschen", role: .destructive) { model.update { $0.deleteSituation(situation.id) } }
-        } message: { situation in
-            Text("„\(situation.name)“, zugehörige Erfolge und deren Punkte werden gelöscht.")
-        }
     }
 
     private func row(_ situation: Situation, round: SituationRound) -> some View {
         let fraction = situation.goal.map { Double(round.successes) / Double(max(1, $0)) } ?? 0
-        return HStack(spacing: RauchfreiDesign.iconGap) {
-            Image(systemName: situation.icon?.rawValue ?? "flag")
-                .foregroundStyle(RauchfreiDesign.accent)
-                .frame(width: 36, height: 44)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(situation.name).font(.headline)
-                Text("Schwierigkeit \(round.difficulty) von 5").font(.subheadline).foregroundStyle(.secondary)
-                if let goal = situation.goal {
-                    Text("\(round.successes) von \(goal) Erfolgen").font(.subheadline)
-                    if round.total > round.successes {
-                        Text("\(round.total) Erfolge insgesamt").font(.subheadline).foregroundStyle(.secondary)
+        return VStack(spacing: 8) {
+            HStack(spacing: RauchfreiDesign.iconGap) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(situation.name).font(.headline)
+                    HStack(spacing: 5) {
+                        Text("Schwierigkeit:").font(.caption2).foregroundStyle(.secondary)
+                        HStack(spacing: 3) {
+                            ForEach(1...5, id: \.self) { star in
+                                Image(systemName: star <= round.difficulty ? "star.fill" : "star")
+                                    .foregroundStyle(star <= round.difficulty ? RauchfreiDesign.star : Color.secondary)
+                            }
+                        }
+                        .font(.caption2)
                     }
-                } else {
-                    Text("Erfolge: \(round.total)").font(.subheadline).foregroundStyle(.secondary)
+                    .background {
+                        if overview != nil {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: SituationStarFrames.self,
+                                    value: [situation.id: geometry.frame(in: .named("journey"))])
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Schwierigkeit \(round.difficulty) von 5")
+                    if situation.goal == nil {
+                        Text("\(round.total) Erfolge gesamt")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if round.total > round.successes {
+                        Text("\(round.total) gesamt")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !situation.archived {
-                Button {
-                    sheet = .complete(situation)
-                } label: {
-                    Image(systemName: "checkmark").font(.headline)
-                        .frame(width: 44, height: 44)
-                        .background(RauchfreiDesign.softAccent, in: RoundedRectangle(cornerRadius: 8))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let goal = situation.goal {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("\(round.successes)/\(goal)")
+                            .font(.headline.weight(.bold)).monospacedDigit()
+                        Text("Erfolge").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .frame(minWidth: 42)
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Erfolg erfassen: \(situation.name)")
-            }
-            Menu {
                 if !situation.archived {
-                    Button("Erfolg erfassen", systemImage: "checkmark") { sheet = .complete(situation) }
+                    Button {
+                        sheet = .complete(situation)
+                    } label: {
+                        Image(systemName: "checkmark").font(.headline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(RauchfreiDesign.forest, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Erfolg erfassen: \(situation.name)")
                 }
-                Button("Bearbeiten", systemImage: "pencil") { sheet = .edit(situation) }
-                archiveButton(situation)
-                deleteButton(situation)
-            } label: {
-                Label("Aktionen für \(situation.name)", systemImage: "ellipsis.circle")
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
+                Menu {
+                    if !situation.archived {
+                        Button("Erfolg erfassen", systemImage: "checkmark") { sheet = .complete(situation) }
+                    }
+                    Button("Bearbeiten", systemImage: "pencil") { sheet = .edit(situation) }
+                    archiveButton(situation)
+                    deleteButton(situation)
+                } label: {
+                    Label("Aktionen für \(situation.name)", systemImage: "ellipsis.circle")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            if pendingDelete?.id == situation.id {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("„\(situation.name)“ und alle zugehörigen Erfolge löschen?")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Die Punkte dieser Situation werden entfernt.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack {
+                        Spacer()
+                        Button("Behalten") { withAnimation(.snappy) { pendingDelete = nil } }
+                        Button("Löschen", role: .destructive) {
+                            if model.update({ $0.deleteSituation(situation.id) }) { pendingDelete = nil }
+                        }
+                    }
+                }
+                .padding(.leading, RauchfreiDesign.iconGap)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(RauchfreiDesign.iconGap)
@@ -216,7 +323,9 @@ struct SituationsView: View {
     }
 
     private func deleteButton(_ situation: Situation) -> some View {
-        Button(role: .destructive) { pendingDelete = situation } label: { Label("Löschen", systemImage: "trash") }
+        Button(role: .destructive) { withAnimation(.snappy) { pendingDelete = situation } } label: {
+            Label("Löschen", systemImage: "trash")
+        }
     }
 
     private func save(_ situation: Situation) -> Bool {
@@ -227,7 +336,12 @@ struct SituationsView: View {
         var completion: Completion?
         guard model.progress?.situations.contains(where: { $0.id == situation.id && !$0.archived }) == true else { return false }
         return withAnimation(reduceMotion ? nil : .snappy) {
+            let source = starFrames[situation.id].map { CGPoint(x: $0.midX, y: $0.midY) }
             guard model.update({ completion = $0.complete(situation.id, aidID: aidID) }), let completion else { return false }
+            if overview != nil && !reduceMotion {
+                pendingPoints += completion.points
+                queuedFlight = StarFlight(id: completion.id, origin: source)
+            }
             lastCompletion = completion
             return true
         }
@@ -235,7 +349,13 @@ struct SituationsView: View {
 
     private func undo(_ completion: Completion) {
         withAnimation(reduceMotion ? nil : .snappy) {
-            if model.update({ $0.completions.removeAll { $0.id == completion.id } }) { lastCompletion = nil }
+            if model.update({ $0.completions.removeAll { $0.id == completion.id } }) {
+                lastCompletion = nil
+                queuedFlight = nil
+                flight = nil
+                flyingStar = nil
+                pendingPoints = 0
+            }
         }
     }
 }
@@ -259,12 +379,6 @@ private struct SituationEditor: View {
         NavigationStack {
             Form {
                 TextField("Name der Situation", text: $draft.name)
-                Picker("Symbol", selection: $draft.icon) {
-                    Label("Standard", systemImage: "flag").tag(nil as AidIcon?)
-                    ForEach(AidIcon.allCases) { icon in
-                        Label(icon.label, systemImage: icon.rawValue).tag(Optional(icon))
-                    }
-                }
                 Toggle("Wiederholungsziel", isOn: $hasGoal)
                 if hasGoal { Stepper("Ziel: \(goal) Erfolge", value: $goal, in: 1...999) }
                 if saveFailed { Text("Nicht gespeichert. Versuche es erneut.").foregroundStyle(.red) }
