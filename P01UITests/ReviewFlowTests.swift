@@ -2,6 +2,40 @@ import XCTest
 
 final class ReviewFlowTests: XCTestCase {
     @MainActor
+    func testCoreFlowRemainsUsableAcrossDeviceSizes() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_SCREENSHOT_MODE"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["journeyAction"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["journeyAction"].isHittable)
+        XCTAssertLessThanOrEqual(app.windows.firstMatch.frame.width, 1500)
+
+        func navigationButton(_ title: String) -> XCUIElement {
+            let tabBarButton = app.tabBars.buttons[title]
+            if tabBarButton.exists { return tabBarButton }
+            return app.descendants(matching: .any)[title].firstMatch
+        }
+
+        for tab in ["Situationen", "Hilfsmittel", "Belohnungen", "Mein Körper"] {
+            let button = navigationButton(tab)
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "Navigation \(tab) fehlt")
+            button.tap()
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5),
+                          "Navigation für \(tab) fehlt")
+            XCTAssertFalse(app.alerts.firstMatch.exists, "Unerwarteter Dialog auf \(tab)")
+        }
+
+        navigationButton("Situationen").tap()
+        XCTAssertTrue(app.buttons["Erfolg erfassen: Kaffeepause"].waitForExistence(timeout: 5))
+        app.buttons["Erfolg erfassen: Kaffeepause"].tap()
+        XCTAssertTrue(app.buttons["Bestätigen"].waitForExistence(timeout: 5))
+        app.buttons["Abbrechen"].tap()
+    }
+
+    @MainActor
     func testCaptureAppStoreScreenshots() throws {
         let app = XCUIApplication()
         app.launchEnvironment["P01_SCREENSHOT_MODE"] = "1"
