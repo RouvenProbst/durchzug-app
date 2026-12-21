@@ -2,6 +2,34 @@ import XCTest
 
 final class ReviewFlowTests: XCTestCase {
     @MainActor
+    func testCaptureAppStoreScreenshots() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_SCREENSHOT_MODE"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        XCTAssertTrue(app.buttons["journeyAction"].waitForExistence(timeout: 5))
+        capture("01-Uebersicht")
+        let tabs = app.tabBars.firstMatch
+        tabs.buttons["Situationen"].tap()
+        XCTAssertTrue(app.navigationBars["Situationen"].waitForExistence(timeout: 5))
+        capture("02-Situationen")
+        tabs.buttons["Belohnungen"].tap()
+        XCTAssertTrue(app.staticTexts["Belohnungen"].waitForExistence(timeout: 5))
+        capture("03-Belohnungen")
+        tabs.buttons["Mein Körper"].tap()
+        XCTAssertTrue(app.navigationBars["Mein Körper"].waitForExistence(timeout: 5))
+        capture("04-Koerper")
+    }
+
+    @MainActor
     func testRewardRedemptionRequiresConfirmationAndMovesToAchieved() {
         let app = XCUIApplication()
         app.launchEnvironment["P01_TEST_STORE"] = UUID().uuidString

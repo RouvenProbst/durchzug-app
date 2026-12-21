@@ -23,7 +23,7 @@ xcodebuild -project P01.xcodeproj -scheme P01 \
   -allowProvisioningUpdates archive
 ```
 
-Das lokale Archiv für Build 10 liegt nach dem Export unter `.build/TestFlight/DurchZug-0.8.0-10.xcarchive`. Die Distribution-IPA liegt unter `.build/TestFlight/Export-10/P01.ipa`. Vor jedem weiteren Upload die Buildnummer erhöhen.
+Das lokale Archiv für Build 10 liegt nach dem Export unter `.build/TestFlight/DurchZug-0.8.0-10.xcarchive`. Die Distribution-IPA liegt unter `.build/TestFlight/Export-10/P01.ipa`. Build 10 wurde am 21. Dezember 2026 erfolgreich zu App Store Connect hochgeladen, verarbeitet und als `Bereit zur Übermittlung` angezeigt. Vor jedem weiteren Upload die Buildnummer erhöhen.
 
 Das IPA kann in Xcode Organizer oder Transporter an App Store Connect hochgeladen werden, sobald der App-Datensatz, die aktiven Verträge und die externen Metadaten vollständig sind. Dieser Schritt gehört dem Apple-Kontoinhaber; einen Upload sollte nie ohne bestätigten App-Datensatz oder mit fremden Zugangsdaten durchführen.
 
@@ -80,6 +80,8 @@ Vor Einreichung vom tatsächlichen Rechteinhaber einsetzen, beispielsweise `© 2
 - Die angezeigten Gesundheitsinformationen enthalten Quellen und weisen ausdrücklich darauf hin, dass keine individuelle Prognose oder medizinische Beratung erfolgt.
 
 ## TestFlight-Notizen für Build 10
+
+Für TestFlight wurde eine interne Testergruppe angelegt. Die vier Pflichtscreenshots in 1206×2622 sind unter `AppStore/Screenshots/6.1-inch` verfügbar und in App Store Connect für das mittlere Dynamic-Island-iPhone eingespielt.
 
 Diese Beta enthält die neue Übersicht mit Rauchfrei-Status, Streak, Fortschritt und Levelring sowie die überarbeitete Belohnungsansicht. Pfeil und Schrift im Fortschrittsbutton wurden für eine bessere horizontale Ausnutzung vergrößert. Körperspezifische Meilensteine unterscheiden verbrennbare Produkte, Tabaksticks und E-Zigaretten. Situationsbelohnungen zählen nur Erfolge nach dem Speichern und werden beim Neustart zurückgesetzt. Rückdatierte Startdaten vergeben keine alten Auszeichnungen.
 

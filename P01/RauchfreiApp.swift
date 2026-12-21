@@ -10,6 +10,13 @@ final class AppProgress {
     init() { reload() }
 
     func reload() {
+#if DEBUG
+        if ProcessInfo.processInfo.environment["P01_SCREENSHOT_MODE"] == "1" {
+            progress = Self.screenshotProgress
+            pendingRewardCelebrations = []
+            return
+        }
+#endif
         do {
             let store = try LocalProgressStore.applicationStore()
             self.store = store
@@ -83,6 +90,58 @@ final class AppProgress {
     func reset() -> Bool {
         update { $0 = QuitProgress() }
     }
+
+#if DEBUG
+    private static var screenshotProgress: QuitProgress {
+        let now = Date.now
+        var progress = QuitProgress()
+        let start = Calendar.current.startOfDay(for: now.addingTimeInterval(-195 * 86_400))
+        progress.streakStartedAt = start
+        progress.achievementTrackingStartedAt = start
+        progress.acknowledgedAchievements = Set(Achievement.allCases)
+        progress.milestoneNotificationsEnabled = false
+        progress.consumption = FormerConsumption(product: .cigarettes, unitsPerDay: 12,
+                                                  unitsPerPurchase: 20, purchasePrice: 8.5)
+
+        let coffee = Situation(name: "Kaffeepause", goal: 5)
+        let afterWork = Situation(name: "Feierabend", goal: 3)
+        let evening = Situation(name: "Abends auswärts", goal: 2)
+        progress.situations = [coffee, afterWork, evening]
+        progress.aids = [
+            Aid(name: "Wasser trinken", icon: .drop),
+            Aid(name: "Kurz rausgehen", icon: .walk),
+            Aid(name: "Tief atmen", icon: .wind),
+            Aid(name: "Freund anrufen", icon: .phone)
+        ]
+
+        progress.completions = (0..<12).map { index in
+            let situation = index < 6 ? coffee : afterWork
+            let points = index < 5 ? 5 : index < 8 ? 4 : 3
+            return Completion(situationID: situation.id,
+                              date: now.addingTimeInterval(-Double(28 - index * 2) * 86_400),
+                              points: points,
+                              aidID: progress.aids[index % progress.aids.count].id,
+                              nextDifficulty: points)
+        }
+
+        let cinema = Reward(name: "Kinoabend", kind: .situation,
+                            requirements: [RewardRequirement(difficulty: 5, count: 5)],
+                            createdAt: now.addingTimeInterval(-30 * 86_400))
+        let weekend = Reward(name: "Ausflug ans Wasser", kind: .situation,
+                             requirements: [RewardRequirement(difficulty: 4, count: 6)],
+                             createdAt: now.addingTimeInterval(-14 * 86_400))
+        progress.rewards = [cinema, weekend]
+        _ = progress.ensureMilestoneRewards()
+        if let index = progress.rewards.firstIndex(where: { $0.milestone == .firstDay }) {
+            progress.rewards[index].name = "Gutes Buch"
+        }
+        if let index = progress.rewards.firstIndex(where: { $0.milestone == .firstWeek }) {
+            progress.rewards[index].name = "Langer Brunch"
+        }
+        progress.celebratedRewardIDs = Set(progress.uncelebratedRewards(now: now).map(\.id))
+        return progress
+    }
+#endif
 }
 
 @main
