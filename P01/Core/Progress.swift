@@ -6,10 +6,35 @@ struct Situation: Codable, Identifiable, Equatable {
     var goal: Int?
     var archived = false
     var icon: AidIcon?
+    var startDifficulty = 5
+
+    init(id: UUID = UUID(), name: String, goal: Int?, archived: Bool = false,
+         icon: AidIcon? = nil, startDifficulty: Int = 5) {
+        self.id = id
+        self.name = name
+        self.goal = goal
+        self.archived = archived
+        self.icon = icon
+        self.startDifficulty = min(5, max(1, startDifficulty))
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try values.decode(String.self, forKey: .name)
+        goal = try values.decodeIfPresent(Int.self, forKey: .goal)
+        archived = try values.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        icon = try values.decodeIfPresent(AidIcon.self, forKey: .icon)
+        startDifficulty = min(5, max(1, try values.decodeIfPresent(Int.self, forKey: .startDifficulty) ?? 5))
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, goal, archived, icon, startDifficulty
+    }
 
     func difficulty(after successes: Int) -> Int {
-        guard let goal, goal > 0 else { return 5 }
-        return max(1, 5 - successes / goal)
+        guard let goal, goal > 0 else { return startDifficulty }
+        return max(1, startDifficulty - successes / goal)
     }
 
     func round(in history: [Completion]) -> SituationRound {
@@ -160,6 +185,11 @@ struct Reward: Codable, Identifiable, Equatable {
 
 enum RewardStatus: Equatable { case locked, available, reached, redeemed }
 
+struct SmokingEvent: Codable, Identifiable, Equatable {
+    var id = UUID()
+    let date: Date
+}
+
 struct QuitProgress: Codable, Equatable {
     let version: Int
     var timeZoneID: String
@@ -173,6 +203,7 @@ struct QuitProgress: Codable, Equatable {
     var completions: [Completion] = []
     var rewards: [Reward] = []
     var celebratedRewardIDs: Set<UUID> = []
+    var smokingEvents: [SmokingEvent] = []
 
     init(timeZone: TimeZone = .current) {
         version = 1
@@ -193,11 +224,12 @@ struct QuitProgress: Codable, Equatable {
         completions = try values.decode([Completion].self, forKey: .completions)
         rewards = try values.decode([Reward].self, forKey: .rewards)
         celebratedRewardIDs = try values.decodeIfPresent(Set<UUID>.self, forKey: .celebratedRewardIDs) ?? []
+        smokingEvents = try values.decodeIfPresent([SmokingEvent].self, forKey: .smokingEvents) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
         case version, timeZoneID, streakStartedAt, achievementTrackingStartedAt, consumption, acknowledgedAchievements
-        case milestoneNotificationsEnabled, situations, aids, completions, rewards, celebratedRewardIDs
+        case milestoneNotificationsEnabled, situations, aids, completions, rewards, celebratedRewardIDs, smokingEvents
     }
 
     var calendar: Calendar {
@@ -274,6 +306,10 @@ struct QuitProgress: Codable, Equatable {
         completions.lazy.filter { $0.situationID == situation.id }.count
     }
 
+    mutating func recordSmokingEvent(now: Date = .now) {
+        smokingEvents.append(SmokingEvent(date: now))
+    }
+
     mutating func complete(_ situationID: UUID, aidID: UUID?, now: Date = .now) -> Completion? {
         guard let situation = situations.first(where: { $0.id == situationID && !$0.archived }),
               aidID == nil || aids.contains(where: { $0.id == aidID }) else { return nil }
@@ -287,15 +323,17 @@ struct QuitProgress: Codable, Equatable {
     }
 
     mutating func saveSituation(_ situation: Situation) {
-        guard let index = situations.firstIndex(where: { $0.id == situation.id }) else {
-            situations.append(situation)
+        var saved = situation
+        saved.startDifficulty = min(5, max(1, saved.startDifficulty))
+        guard let index = situations.firstIndex(where: { $0.id == saved.id }) else {
+            situations.append(saved)
             return
         }
-        let history = completions.filter { $0.situationID == situation.id }
-        if let last = completions.lastIndex(where: { $0.situationID == situation.id }), completions[last].nextDifficulty == nil {
+        let history = completions.filter { $0.situationID == saved.id }
+        if let last = completions.lastIndex(where: { $0.situationID == saved.id }), completions[last].nextDifficulty == nil {
             completions[last].nextDifficulty = situations[index].round(in: history).difficulty
         }
-        situations[index] = situation
+        situations[index] = saved
     }
 
     @discardableResult

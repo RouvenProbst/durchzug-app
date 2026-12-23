@@ -17,6 +17,8 @@ struct ConfigurationView: View {
     @State private var requestingNotifications = false
     @State private var notificationsBlocked = false
     @State private var notificationError = false
+    @State private var showSmokingEvent = false
+    @State private var didRecordSmokingEvent = false
 
     var body: some View {
         NavigationStack {
@@ -36,6 +38,32 @@ struct ConfigurationView: View {
                                 Button("Rauchfrei-Serie starten", systemImage: "flag") { startAction = .first }
                             }
                         }
+                        if progress.streakStartedAt != nil {
+                            Section("Rückschlag dokumentieren") {
+                                Button("Ich habe geraucht", systemImage: "exclamationmark.circle") {
+                                    showSmokingEvent = true
+                                }
+                                if let last = progress.smokingEvents.last {
+                                    LabeledContent("Zuletzt dokumentiert") {
+                                        Text(last.date, style: .date)
+                                    }
+                                }
+                                if !progress.smokingEvents.isEmpty {
+                                    LabeledContent("Dokumentierte Vorfälle", value: "\(progress.smokingEvents.count)")
+                                        .accessibilityIdentifier("smokingEventCount")
+                                        .accessibilityLabel("\(progress.smokingEvents.count) dokumentierte Vorfälle")
+                                }
+                                if didRecordSmokingEvent {
+                                    Text("Ein Ausrutscher ändert nichts daran, dass dein Weg weitergeht.")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Section {
+                                Button("Neu starten", systemImage: "arrow.clockwise") { startAction = .restart }
+                                if didRestart { Text("Dein neuer Start steht. Ein Schritt nach dem anderen.") }
+                            }
+                        }
                         Section("Mitteilungen") {
                             Toggle("Meilenstein-Mitteilungen", isOn: Binding(
                                 get: { progress.milestoneNotificationsEnabled == true && !notificationsBlocked },
@@ -48,12 +76,6 @@ struct ConfigurationView: View {
                                 }
                             }
                             if notificationError { Text("Mitteilungen konnten nicht aktiviert werden.") }
-                        }
-                        if progress.streakStartedAt != nil {
-                            Section {
-                                Button("Neu starten", systemImage: "arrow.clockwise") { startAction = .restart }
-                                if didRestart { Text("Dein neuer Start steht. Ein Schritt nach dem anderen.") }
-                            }
                         }
                         Section {
                             NavigationLink("Datenschutz") { PrivacyView(model: model) }
@@ -77,6 +99,20 @@ struct ConfigurationView: View {
             guard scenePhase == .active else { return }
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             if !Task.isCancelled { notificationsBlocked = settings.authorizationStatus == .denied }
+        }
+        .alert("Ein Ausrutscher ist kein Ende", isPresented: $showSmokingEvent) {
+            Button("Fortschritt und Streak behalten") {
+                didRecordSmokingEvent = model.update { $0.recordSmokingEvent() }
+            }
+            Button("Komplett neu starten") {
+                if model.update({ $0.recordSmokingEvent() }) {
+                    didRecordSmokingEvent = true
+                    startAction = .restart
+                }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Ausrutscher können passieren. Entscheidend ist, dass du weitergehst. Ein einzelner Moment löscht weder deinen bisherigen Weg noch deinen nächsten Versuch.")
         }
         .sheet(item: $startAction) { action in
             if let progress = model.progress {

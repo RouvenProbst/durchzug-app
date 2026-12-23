@@ -1,5 +1,11 @@
 # Änderungen an DurchZug
 
+## 0.8.0 (Build 11) · 2026-12-23
+
+- Startschwierigkeit neuer Situationen frei per Sternauswahl wählbar.
+- Rückschläge unter Konfiguration dokumentierbar, mit Erhalt oder komplettem Neustart des Fortschritts.
+- Übersicht und Situationskarten für kleine iPhones kompakter und responsiver gestaltet.
+
 ## 0.8.0 (Build 10) · 2026-12-21
 
 - Finale App-Store-Bundle-ID auf `de.durchzug.app` umgestellt.

@@ -21,6 +21,10 @@ struct SituationsView: View {
     let isSelected: Bool
     var overview: OverviewHeader? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var compactRows: Bool { horizontalSizeClass == .compact && UIScreen.main.bounds.width < 380 }
+    private var stackProgress: Bool { compactRows && dynamicTypeSize >= .accessibility1 }
     @State private var showArchive = false
     @State private var sheet: Sheet?
     @State private var pendingDelete: Situation?
@@ -200,10 +204,12 @@ struct SituationsView: View {
     private func row(_ situation: Situation, round: SituationRound) -> some View {
         let fraction = situation.goal.map { Double(round.successes) / Double(max(1, $0)) } ?? 0
         return VStack(spacing: 8) {
-            HStack(spacing: RauchfreiDesign.iconGap) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(situation.name).font(.headline)
-                    HStack(spacing: 5) {
+            HStack(alignment: stackProgress ? .top : .center, spacing: compactRows ? 8 : RauchfreiDesign.iconGap) {
+                VStack(alignment: .leading, spacing: compactRows ? 5 : 7) {
+                    Text(situation.name)
+                        .font(compactRows ? .subheadline.weight(.semibold) : .headline)
+                        .lineLimit(2)
+                    HStack(spacing: compactRows ? 3 : 5) {
                         Text("Schwierigkeit:").font(.caption2).foregroundStyle(.secondary)
                         HStack(spacing: 3) {
                             ForEach(1...5, id: \.self) { star in
@@ -232,19 +238,21 @@ struct SituationsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let goal = situation.goal {
+                if let goal = situation.goal, !stackProgress {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text("\(round.successes)/\(goal)")
-                            .font(.headline.weight(.bold)).monospacedDigit()
+                            .font(compactRows ? .subheadline.weight(.bold) : .headline.weight(.bold))
+                            .monospacedDigit()
                         Text("Erfolge").font(.caption2).foregroundStyle(.secondary)
                     }
-                    .frame(minWidth: 42)
+                    .frame(minWidth: compactRows ? 34 : 42)
                 }
                 if !situation.archived {
                     Button {
                         sheet = .complete(situation)
                     } label: {
-                        Image(systemName: "checkmark").font(.headline.weight(.bold))
+                        Image(systemName: "checkmark")
+                            .font(compactRows ? .subheadline.weight(.bold) : .headline.weight(.bold))
                             .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
                             .background(RauchfreiDesign.forest, in: RoundedRectangle(cornerRadius: 8))
@@ -265,6 +273,13 @@ struct SituationsView: View {
                         .frame(minWidth: 44, minHeight: 44)
                 }
             }
+            if stackProgress, let goal = situation.goal {
+                HStack(spacing: 4) {
+                    Text("\(round.successes)/\(goal)")
+                        .font(.subheadline.weight(.bold)).monospacedDigit()
+                    Text("Erfolge").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if pendingDelete?.id == situation.id {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("„\(situation.name)“ und alle zugehörigen Erfolge löschen?")
@@ -283,9 +298,10 @@ struct SituationsView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(RauchfreiDesign.iconGap)
+        .padding(compactRows ? 9 : RauchfreiDesign.iconGap)
         .progressSurface(fraction)
-        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 4, leading: compactRows ? 10 : 16,
+                                  bottom: 4, trailing: compactRows ? 10 : 16))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .accessibilityIdentifier("situation-\(situation.name)")
@@ -379,6 +395,26 @@ private struct SituationEditor: View {
         NavigationStack {
             Form {
                 TextField("Name der Situation", text: $draft.name)
+                Section("Schwierigkeit") {
+                    HStack(spacing: 12) {
+                        ForEach(1...5, id: \.self) { star in
+                            Button {
+                                draft.startDifficulty = star
+                            } label: {
+                                Image(systemName: star <= draft.startDifficulty ? "star.fill" : "star")
+                                    .font(.title3)
+                                    .foregroundStyle(star <= draft.startDifficulty ? RauchfreiDesign.star : .secondary)
+                                    .frame(width: 32, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(star) von 5 Sternen")
+                            .accessibilityAddTraits(star == draft.startDifficulty ? .isSelected : [])
+                        }
+                    }
+                    Text("\(draft.startDifficulty) von 5 Sternen · so viele Punkte gibt der nächste Erfolg")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Wiederholungsziel", isOn: $hasGoal)
                 if hasGoal { Stepper("Ziel: \(goal) Erfolge", value: $goal, in: 1...999) }
                 if saveFailed { Text("Nicht gespeichert. Versuche es erneut.").foregroundStyle(.red) }

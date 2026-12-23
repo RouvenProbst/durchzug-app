@@ -2,6 +2,53 @@ import XCTest
 
 final class ReviewFlowTests: XCTestCase {
     @MainActor
+    func testSmokingEventCanKeepOrResetProgress() {
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_TEST_STORE"] = UUID().uuidString
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        app.buttons["journeyAction"].tap()
+        app.navigationBars["Konfiguration"].buttons["Fertig"].tap()
+        app.buttons["Konfiguration"].tap()
+        app.buttons["Rauchfrei-Serie starten"].tap()
+        app.textFields["dailyConsumption"].tap()
+        app.textFields["dailyConsumption"].typeText("10")
+        app.buttons["Speichern"].tap()
+        app.navigationBars["Konfiguration"].buttons["Fertig"].tap()
+        app.buttons["Konfiguration"].tap()
+        app.buttons["Ich habe geraucht"].tap()
+        XCTAssertTrue(app.alerts["Ein Ausrutscher ist kein Ende"].waitForExistence(timeout: 4))
+        app.buttons["Fortschritt und Streak behalten"].tap()
+        app.swipeUp()
+        XCTAssertTrue(app.descendants(matching: .any)["smokingEventCount"].waitForExistence(timeout: 4))
+        app.swipeDown()
+        app.buttons["Ich habe geraucht"].tap()
+        app.buttons["Komplett neu starten"].tap()
+        XCTAssertTrue(app.navigationBars["Neuer Start"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    func testSituationCanUseCustomStartingDifficulty() {
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_TEST_STORE"] = UUID().uuidString
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        app.tabBars.firstMatch.buttons["Situationen"].tap()
+        app.buttons["Situation anlegen"].tap()
+        let name = app.textFields["Name der Situation"]
+        name.tap()
+        name.typeText("Einkaufen")
+        app.buttons["3 von 5 Sternen"].tap()
+        app.buttons["Speichern"].tap()
+
+        XCTAssertTrue(app.staticTexts["Einkaufen"].waitForExistence(timeout: 4))
+        app.buttons["Erfolg erfassen: Einkaufen"].tap()
+        XCTAssertTrue(app.staticTexts["+3 Punkte"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor
     func testCoreFlowRemainsUsableAcrossDeviceSizes() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -33,6 +80,19 @@ final class ReviewFlowTests: XCTestCase {
         app.buttons["Erfolg erfassen: Kaffeepause"].tap()
         XCTAssertTrue(app.buttons["Bestätigen"].waitForExistence(timeout: 5))
         app.buttons["Abbrechen"].tap()
+    }
+
+    @MainActor
+    func testCaptureCompactOverview() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_SCREENSHOT_MODE"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+        XCTAssertTrue(app.buttons["journeyAction"].waitForExistence(timeout: 5))
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "SE-Compact-Overview"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     @MainActor

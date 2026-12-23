@@ -46,24 +46,33 @@ struct JourneySummary: View {
     let onConfigure: () -> Void
     let pendingPoints: Int
     let onOpen: () -> Void
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .title) private var brandSize = 33
+
+    private var isCompact: Bool { horizontalSizeClass == .compact && UIScreen.main.bounds.width < 380 }
+    private var useCompactTextScale: Bool { isCompact && dynamicTypeSize >= .large }
+    private var controlSize: CGFloat { isCompact ? 52 : 76 }
+    private var headerSize: CGFloat { isCompact ? 28 : 44 }
+    private var horizontalPadding: CGFloat { isCompact ? 16 : 20 }
 
     var body: some View {
         TimelineView(.everyMinute) { clock in
             let now = max(clock.date, Date.now)
             let level = LevelProgress(points: progress.points(at: now) - pendingPoints)
             let days = progress.daysRauchfrei(at: now)
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: isCompact ? 12 : 16) {
                 HStack {
                     Image("LuftstromLogo")
                         .resizable()
-                        .frame(width: 44, height: 44)
+                        .frame(width: headerSize, height: headerSize)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.22)) }
                         .accessibilityHidden(true)
                     Spacer(minLength: 0)
                     Button(action: onConfigure) {
-                        Image(systemName: "gearshape").font(.title3.weight(.semibold))
+                        Image(systemName: "gearshape")
+                            .font(isCompact ? .subheadline.weight(.semibold) : .title3.weight(.semibold))
                             .frame(width: 44, height: 44)
                             .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                     }
@@ -72,18 +81,20 @@ struct JourneySummary: View {
                 }
                 .overlay {
                     Text("DurchZug")
-                        .font(.system(size: brandSize, weight: .semibold, design: .serif))
+                        .font(.system(size: isCompact ? min(24, brandSize) : brandSize,
+                                      weight: .semibold, design: .serif))
+                        .minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(days) \(days == 1 ? "Tag Rauchfrei" : "Tage Rauchfrei")")
-                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                        .minimumScaleFactor(0.7)
+                        .font(useCompactTextScale ? .title3.weight(.bold) : isCompact ? .title2.weight(.bold) : .largeTitle.weight(.bold))
+                        .minimumScaleFactor(0.68)
                         .lineLimit(1)
                     if let savings = progress.consumption?.estimatedSavings(after: days) {
                         Text("Geschätzt gespart: \(savings, format: .currency(code: "EUR"))")
-                            .font(.footnote)
+                            .font(isCompact ? .caption : .footnote)
                             .foregroundStyle(.white.opacity(0.76))
                     }
                 }
@@ -93,33 +104,35 @@ struct JourneySummary: View {
                     StreakCalendar(progress: progress, now: now)
                 }
 
-                HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .center, spacing: isCompact ? 8 : 12) {
                     Button(action: onOpen) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: isCompact ? 8 : 12) {
                             Image(systemName: "arrow.right")
-                                .font(.title3.weight(.bold))
-                                .frame(width: 24)
+                                .font(isCompact ? .footnote.weight(.bold) : .title3.weight(.bold))
+                                .frame(width: isCompact ? 16 : 24)
                                 .accessibilityHidden(true)
                             Text(progress.streakStartedAt == nil ? "Rauchfrei-Start wählen" : "Mein Fortschritt")
                                 .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.82)
                         }
-                        .font(.headline.weight(.semibold))
+                        .font(isCompact ? .footnote.weight(.semibold) : .headline.weight(.semibold))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: 76)
-                        .padding(.horizontal, 16)
+                        .frame(height: controlSize)
+                        .padding(.horizontal, isCompact ? 12 : 16)
                         .foregroundStyle(RauchfreiDesign.forest)
                         .background(RauchfreiDesign.trail, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("journeyAction")
 
-                    levelRing(level)
+                    levelRing(level, diameter: controlSize)
                         .fixedSize()
                 }
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 18)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, isCompact ? 14 : 18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 JourneyAirflow()
@@ -128,20 +141,22 @@ struct JourneySummary: View {
         }
     }
 
-    private func levelRing(_ level: LevelProgress) -> some View {
+    private func levelRing(_ level: LevelProgress, diameter: CGFloat) -> some View {
         let fraction = Double(level.earned) / Double(max(1, level.required))
+        let lineWidth: CGFloat = diameter < 70 ? 6 : 8
         return ZStack {
-            Circle().stroke(.white.opacity(0.16), lineWidth: 8)
+            Circle().stroke(.white.opacity(0.16), lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: fraction)
-                .stroke(RauchfreiDesign.trail, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                .stroke(RauchfreiDesign.trail, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
                 Text("Level").font(.caption2.weight(.semibold))
-                Text("\(level.level)").font(.title2.weight(.bold))
+                Text("\(level.level)")
+                    .font(isCompact ? .headline.weight(.bold) : .title2.weight(.bold))
             }
         }
-        .frame(width: 76, height: 76)
+        .frame(width: diameter, height: diameter)
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(key: JourneyBarFrame.self, value: geometry.frame(in: .named("journey")))

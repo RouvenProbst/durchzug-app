@@ -1,4 +1,5 @@
 .build/
+AppStore/Review-Video/*.mp4
 .swiftpm/
 DerivedData/
 xcuserdata/

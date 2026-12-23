@@ -216,6 +216,37 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(Achievement.weekend.dueDate(from: saturday + 1, calendar: progress.calendar), saturday + 9 * 86_400)
     }
 
+    func testSmokingEventDoesNotChangeProgressOrStreak() {
+        let start = Date(timeIntervalSince1970: 0)
+        let eventDate = start + 7 * 86_400
+        var progress = QuitProgress(timeZone: .gmt)
+        let situation = Situation(name: "Pause", goal: 2)
+        progress.situations = [situation]
+        XCTAssertTrue(progress.startStreak(on: start, now: start))
+        _ = progress.complete(situation.id, aidID: nil, now: start + 60)
+        let before = progress
+        progress.recordSmokingEvent(now: eventDate)
+        XCTAssertEqual(progress.streakStartedAt, before.streakStartedAt)
+        XCTAssertEqual(progress.completions, before.completions)
+        XCTAssertEqual(progress.points(at: eventDate), before.points(at: eventDate))
+        XCTAssertEqual(progress.smokingEvents.map(\.date), [eventDate])
+    }
+
+    func testRestartAfterSmokingKeepsEventAndResetsProgress() {
+        let start = Date(timeIntervalSince1970: 0)
+        let restart = start + 14 * 86_400
+        var progress = QuitProgress(timeZone: .gmt)
+        let situation = Situation(name: "Pause", goal: 2)
+        progress.situations = [situation]
+        XCTAssertTrue(progress.startStreak(on: start, now: start))
+        _ = progress.complete(situation.id, aidID: nil, now: start + 60)
+        progress.recordSmokingEvent(now: restart)
+        XCTAssertTrue(progress.restartProgress(on: restart, now: restart))
+        XCTAssertTrue(progress.completions.isEmpty)
+        XCTAssertEqual(progress.streakStartedAt, restart)
+        XCTAssertEqual(progress.smokingEvents.map(\.date), [restart])
+    }
+
     func testRestartResetsRewardProgressAndRedemptions() {
         let start = Date(timeIntervalSince1970: 0)
         var progress = QuitProgress(timeZone: .gmt)
@@ -311,6 +342,26 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(progress.level(), 3)
         XCTAssertFalse(progress.situations[0].archived)
         XCTAssertEqual(progress.complete(other.id, aidID: nil)?.points, 5)
+    }
+
+    func testSituationCanStartAtCustomDifficultyAndThenDecline() throws {
+        var progress = QuitProgress(timeZone: .gmt)
+        let situation = Situation(name: "Pause", goal: 2, startDifficulty: 3)
+        progress.saveSituation(situation)
+        XCTAssertEqual(progress.complete(situation.id, aidID: nil)?.points, 3)
+        XCTAssertEqual(progress.complete(situation.id, aidID: nil)?.points, 3)
+        XCTAssertEqual(progress.complete(situation.id, aidID: nil)?.points, 2)
+        XCTAssertEqual(situation.round(in: progress.completions).difficulty, 2)
+
+        let stored = try JSONDecoder().decode(Situation.self, from: JSONEncoder().encode(situation))
+        XCTAssertEqual(stored.startDifficulty, 3)
+    }
+
+    func testLegacySituationDefaultsToFiveStarDifficulty() throws {
+        let json = #"{"id":"00000000-0000-0000-0000-000000000001","name":"Pause","goal":2,"archived":false}"#
+        let situation = try JSONDecoder().decode(Situation.self, from: Data(json.utf8))
+        XCTAssertEqual(situation.startDifficulty, 5)
+        XCTAssertEqual(situation.difficulty(after: 0), 5)
     }
 
     func testFiveSuccessGoalStartsANewRoundBeforeLoweringPoints() {

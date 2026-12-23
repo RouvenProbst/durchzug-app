@@ -22,8 +22,9 @@ struct OverviewHeader: View {
                         if progress.streakStartedAt == nil { onStart() } else { showProgress = true }
                     }
                     VStack(alignment: .leading, spacing: 16) {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
-                                                  count: textSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                        let compact = UIScreen.main.bounds.width < 380
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: compact ? 8 : 10),
+                                                  count: textSize.isAccessibilitySize ? 1 : 2), spacing: compact ? 8 : 10) {
                             Button(action: onSituations) { tile("Situationen", icon: "flag.fill") }
                             Button(action: onAids) { tile("Hilfsmittel", icon: "hand.raised.fill") }
                             Button(action: onRewards) { tile("Belohnungen", icon: "gift.fill") }
@@ -32,21 +33,25 @@ struct OverviewHeader: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    .padding(16)
+                    .padding(UIScreen.main.bounds.width < 380 ? 12 : 16)
                 }
                 .background(RauchfreiDesign.canvas)
             }
     }
 
     private func tile(_ title: String, icon: String) -> some View {
-        HStack(spacing: RauchfreiDesign.iconGap) {
-            Image(systemName: icon).frame(width: 24)
+        let compact = UIScreen.main.bounds.width < 380
+        return HStack(spacing: compact ? 8 : RauchfreiDesign.iconGap) {
+            Image(systemName: icon).frame(width: compact ? 18 : 24)
+                .font(compact ? .footnote : .body)
                 .foregroundStyle(RauchfreiDesign.accent).accessibilityHidden(true)
-            Text(title).font(.subheadline.weight(.semibold))
+            Text(title)
+                .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(2)
         }
-        .padding(.horizontal, RauchfreiDesign.iconGap)
-        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .padding(.horizontal, compact ? 10 : RauchfreiDesign.iconGap)
+        .frame(maxWidth: .infinity, minHeight: compact ? 44 : 64, alignment: .leading)
         .background(RauchfreiDesign.surface, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
     }

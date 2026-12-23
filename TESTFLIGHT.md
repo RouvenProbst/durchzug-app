@@ -4,7 +4,7 @@
 
 - App: DurchZug
 - Version: 0.8.0
-- Build: 10
+- Build: 11
 - Bundle-ID: `de.durchzug.app`
 - Team-ID: `6M5JJTRPN7`
 - Plattform: iPhone, iOS 17+
@@ -23,7 +23,7 @@ xcodebuild -project P01.xcodeproj -scheme P01 \
   -allowProvisioningUpdates archive
 ```
 
-Das lokale Archiv für Build 10 liegt nach dem Export unter `.build/TestFlight/DurchZug-0.8.0-10.xcarchive`. Die Distribution-IPA liegt unter `.build/TestFlight/Export-10/P01.ipa`. Build 10 wurde am 21. Dezember 2026 erfolgreich zu App Store Connect hochgeladen, verarbeitet und als `Bereit zur Übermittlung` angezeigt. Vor jedem weiteren Upload die Buildnummer erhöhen.
+Build 10 liegt unter `.build/TestFlight/DurchZug-0.8.0-10.xcarchive` und wurde am 21. Dezember 2026 erfolgreich zu App Store Connect hochgeladen. Build 11 liegt unter `.build/TestFlight/DurchZug-0.8.0-11.xcarchive`; die Distribution-IPA wurde am 23. Dezember 2026 erfolgreich hochgeladen und von App Store Connect zur Verarbeitung angenommen. Die interne TestFlight-Gruppe verteilt Xcode-Builds automatisch.
 
 Das IPA kann in Xcode Organizer oder Transporter an App Store Connect hochgeladen werden, sobald der App-Datensatz, die aktiven Verträge und die externen Metadaten vollständig sind. Dieser Schritt gehört dem Apple-Kontoinhaber; einen Upload sollte nie ohne bestätigten App-Datensatz oder mit fremden Zugangsdaten durchführen.
 
@@ -79,7 +79,9 @@ Vor Einreichung vom tatsächlichen Rechteinhaber einsetzen, beispielsweise `© 2
 - `Konfiguration > Datenschutz > Alle lokalen Daten löschen` entfernt alle persönlichen Einträge.
 - Die angezeigten Gesundheitsinformationen enthalten Quellen und weisen ausdrücklich darauf hin, dass keine individuelle Prognose oder medizinische Beratung erfolgt.
 
-## TestFlight-Notizen für Build 10
+## TestFlight-Notizen für Build 11
+
+Neu in Build 11: selbst gewählte Startsterne für Situationen, dokumentierbare Rückschläge mit Erhalt oder Neustart sowie ein kompakteres Layout für kleine iPhones.
 
 Für TestFlight wurde eine interne Testergruppe angelegt. Die vier Pflichtscreenshots in 1206×2622 sind unter `AppStore/Screenshots/6.1-inch` verfügbar und in App Store Connect für das mittlere Dynamic-Island-iPhone eingespielt.
 
