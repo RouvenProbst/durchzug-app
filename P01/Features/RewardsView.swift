@@ -8,6 +8,7 @@ struct RewardsView: View {
     }
 
     let model: AppProgress
+    @State private var editMode: EditMode = .inactive
     @State private var selectedTab: RewardTab = .open
     @State private var draft: Reward?
     @State private var pendingDelete: Reward?
@@ -20,11 +21,8 @@ struct RewardsView: View {
                     let now = max(clock.date, Date.now)
                     let situationRewards = progress.rewards
                         .filter { $0.kind == .situation && $0.redeemedAt == nil }
-                        .sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
                     let milestoneRewards = sortedMilestones(progress.rewards, progress: progress, now: now)
-                    let achievedRewards = progress.rewards
-                        .filter { $0.redeemedAt != nil }
-                        .sorted { ($0.redeemedAt ?? .distantPast) > ($1.redeemedAt ?? .distantPast) }
+                    let achievedRewards = progress.rewards.filter { $0.redeemedAt != nil }
                     VStack(spacing: 0) {
                         Picker("Belohnungsansicht", selection: $selectedTab) {
                             ForEach(RewardTab.allCases) { Text($0.rawValue).tag($0) }
@@ -43,10 +41,16 @@ struct RewardsView: View {
                                         }
                                     } else {
                                         ForEach(situationRewards) { rewardRow($0, progress: progress, now: now) }
+                                            .onMove { source, destination in
+                                                moveRewards(from: source, to: destination, matching: situationRewards)
+                                            }
                                     }
                                 }
                                 Section("Körper-Meilensteine") {
                                     ForEach(milestoneRewards) { rewardRow($0, progress: progress, now: now) }
+                                        .onMove { source, destination in
+                                            moveRewards(from: source, to: destination, matching: milestoneRewards)
+                                        }
                                 }
                             } else {
                                 Section {
@@ -55,19 +59,35 @@ struct RewardsView: View {
                                             .listRowBackground(Color.clear)
                                     } else {
                                         ForEach(achievedRewards) { rewardRow($0, progress: progress, now: now) }
+                                            .onMove { source, destination in
+                                                moveRewards(from: source, to: destination, matching: achievedRewards)
+                                            }
                                     }
                                 }
                             }
                         }
                         .rauchfreiList()
+                        .environment(\.editMode, $editMode)
                     }
                     .background(RauchfreiDesign.canvas)
                 }
                 .navigationTitle("Belohnungen")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            withAnimation(.snappy) {
+                                editMode = editMode == .active ? .inactive : .active
+                            }
+                        } label: {
+                            Label(editMode == .active ? "Fertig" : "Sortieren",
+                                  systemImage: editMode == .active ? "checkmark" : "arrow.up.arrow.down")
+                        }
+                    }
                     if selectedTab == .open {
-                        Button(action: addReward) { Label("Belohnung anlegen", systemImage: "plus") }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(action: addReward) { Label("Belohnung anlegen", systemImage: "plus") }
+                        }
                     }
                 }
             }
@@ -184,20 +204,13 @@ struct RewardsView: View {
     }
 
     private func sortedMilestones(_ rewards: [Reward], progress: QuitProgress, now: Date) -> [Reward] {
-        func priority(_ reward: Reward) -> Int {
-            let named = !reward.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            switch progress.status(of: reward, now: now) {
-            case .available: return 0
-            case .locked: return named ? 1 : 2
-            case .reached: return 3
-            case .redeemed: return 4
-            }
-        }
+        rewards.filter { $0.kind == .milestone && $0.redeemedAt == nil }
+    }
 
-        return rewards.filter { $0.kind == .milestone && $0.redeemedAt == nil }.sorted {
-            let first = priority($0)
-            let second = priority($1)
-            return first == second ? ($0.milestone?.day ?? Int.max) < ($1.milestone?.day ?? Int.max) : first < second
+    private func moveRewards(from source: IndexSet, to destination: Int, matching rewards: [Reward]) {
+        let visibleIDs = Set(rewards.map(\.id))
+        model.update {
+            $0.moveRewards(from: source, to: destination, in: visibleIDs)
         }
     }
 

@@ -1,5 +1,10 @@
 # Änderungen an DurchZug
 
+## 0.8.0 (Build 12) · 2026-12-23
+
+- Situationen, Hilfsmittel und Belohnungen per Sortiermodus per Drag and Drop verschiebbar.
+- Reihenfolge bleibt lokal gespeichert und ist in den einzelnen Belohnungssektionen unabhängig.
+
 ## 0.8.0 (Build 11) · 2026-12-23
 
 - Startschwierigkeit neuer Situationen frei per Sternauswahl wählbar.

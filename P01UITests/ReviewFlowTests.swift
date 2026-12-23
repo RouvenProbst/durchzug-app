@@ -185,6 +185,23 @@ final class ReviewFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testListsOfferSortMode() {
+        let app = XCUIApplication()
+        app.launchEnvironment["P01_TEST_STORE"] = UUID().uuidString
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+
+        for page in ["Situationen", "Hilfsmittel", "Belohnungen"] {
+            app.tabBars.firstMatch.buttons[page].tap()
+            let sort = app.buttons["Sortieren"].firstMatch
+            XCTAssertTrue(sort.waitForExistence(timeout: 4), page)
+            sort.tap()
+            XCTAssertTrue(app.buttons["Fertig"].firstMatch.waitForExistence(timeout: 4), page)
+            app.buttons["Fertig"].firstMatch.tap()
+        }
+    }
+
+    @MainActor
     func testSituationSurvivesRestartAndCanBeArchivedBySwipe() {
         continueAfterFailure = false
         let app = XCUIApplication()

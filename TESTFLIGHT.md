@@ -4,7 +4,7 @@
 
 - App: DurchZug
 - Version: 0.8.0
-- Build: 11
+- Build: 12
 - Bundle-ID: `de.durchzug.app`
 - Team-ID: `6M5JJTRPN7`
 - Plattform: iPhone, iOS 17+
@@ -23,7 +23,7 @@ xcodebuild -project P01.xcodeproj -scheme P01 \
   -allowProvisioningUpdates archive
 ```
 
-Build 10 liegt unter `.build/TestFlight/DurchZug-0.8.0-10.xcarchive` und wurde am 21. Dezember 2026 erfolgreich zu App Store Connect hochgeladen. Build 11 liegt unter `.build/TestFlight/DurchZug-0.8.0-11.xcarchive`; die Distribution-IPA wurde am 23. Dezember 2026 erfolgreich hochgeladen und von App Store Connect zur Verarbeitung angenommen. Die interne TestFlight-Gruppe verteilt Xcode-Builds automatisch.
+Build 10 liegt unter `.build/TestFlight/DurchZug-0.8.0-10.xcarchive` und wurde am 21. Dezember 2026 erfolgreich zu App Store Connect hochgeladen. Build 11 liegt unter `.build/TestFlight/DurchZug-0.8.0-11.xcarchive` und wurde am 23. Dezember 2026 verarbeitet. Build 12 wurde am 23. Dezember 2026 aus `.build/TestFlight/DurchZug-0.8.0-12.xcarchive` erfolgreich zu App Store Connect hochgeladen und von Apple zur Verarbeitung angenommen. Er ist ein neuer, unveränderlicher Upload für dieselbe Version 0.8.0 und enthält zusätzlich das Verschieben per Drag and Drop. Die interne TestFlight-Gruppe erhält den neuen Build automatisch.
 
 Das IPA kann in Xcode Organizer oder Transporter an App Store Connect hochgeladen werden, sobald der App-Datensatz, die aktiven Verträge und die externen Metadaten vollständig sind. Dieser Schritt gehört dem Apple-Kontoinhaber; einen Upload sollte nie ohne bestätigten App-Datensatz oder mit fremden Zugangsdaten durchführen.
 
@@ -79,9 +79,9 @@ Vor Einreichung vom tatsächlichen Rechteinhaber einsetzen, beispielsweise `© 2
 - `Konfiguration > Datenschutz > Alle lokalen Daten löschen` entfernt alle persönlichen Einträge.
 - Die angezeigten Gesundheitsinformationen enthalten Quellen und weisen ausdrücklich darauf hin, dass keine individuelle Prognose oder medizinische Beratung erfolgt.
 
-## TestFlight-Notizen für Build 11
+## TestFlight-Notizen für Build 12
 
-Neu in Build 11: selbst gewählte Startsterne für Situationen, dokumentierbare Rückschläge mit Erhalt oder Neustart sowie ein kompakteres Layout für kleine iPhones.
+Neu in Build 12: Situationen, Hilfsmittel und Belohnungen können über `Sortieren` per Drag and Drop dauerhaft neu angeordnet werden. Außerdem enthält der Build die selbst gewählten Startsterne für Situationen, dokumentierbare Rückschläge mit Erhalt oder Neustart sowie ein kompakteres Layout für kleine iPhones.
 
 Für TestFlight wurde eine interne Testergruppe angelegt. Die vier Pflichtscreenshots in 1206×2622 sind unter `AppStore/Screenshots/6.1-inch` verfügbar und in App Store Connect für das mittlere Dynamic-Island-iPhone eingespielt.
 

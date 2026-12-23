@@ -418,6 +418,32 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(progress.level(), 1)
     }
 
+    func testReorderingPreservesHiddenEntriesAndVisibleOrder() throws {
+        var progress = QuitProgress()
+        let activeOne = Situation(name: "Aktiv 1", goal: nil)
+        let archived = Situation(name: "Archiv", goal: nil, archived: true)
+        let activeTwo = Situation(name: "Aktiv 2", goal: nil)
+        progress.situations = [activeOne, archived, activeTwo]
+        progress.moveSituations(from: IndexSet(integer: 0), to: 2, archived: false)
+        XCTAssertEqual(progress.situations.map(\.id), [activeTwo.id, archived.id, activeOne.id])
+
+        let firstAid = Aid(name: "Erster", icon: .wind)
+        let secondAid = Aid(name: "Zweiter", icon: .drop)
+        progress.aids = [firstAid, secondAid]
+        progress.moveAids(from: IndexSet(integer: 0), to: 2)
+        XCTAssertEqual(progress.aids.map(\.id), [secondAid.id, firstAid.id])
+
+        let custom = Reward(name: "Buch", kind: .situation)
+        let milestone = Reward(name: "Woche", kind: .milestone, milestone: .firstWeek)
+        let otherCustom = Reward(name: "Kino", kind: .situation)
+        progress.rewards = [custom, milestone, otherCustom]
+        progress.moveRewards(from: IndexSet(integer: 1), to: 0,
+                             in: Set([custom.id, otherCustom.id]))
+        XCTAssertEqual(progress.rewards.map(\.id), [otherCustom.id, milestone.id, custom.id])
+
+        let restored = try JSONDecoder().decode(QuitProgress.self, from: JSONEncoder().encode(progress))
+        XCTAssertEqual(restored, progress)
+    }
 
     func testStorageRoundTripAndErasure() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

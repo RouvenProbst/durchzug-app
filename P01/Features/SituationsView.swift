@@ -26,6 +26,7 @@ struct SituationsView: View {
     private var compactRows: Bool { horizontalSizeClass == .compact && UIScreen.main.bounds.width < 380 }
     private var stackProgress: Bool { compactRows && dynamicTypeSize >= .accessibility1 }
     @State private var showArchive = false
+    @State private var editMode: EditMode = .inactive
     @State private var sheet: Sheet?
     @State private var pendingDelete: Situation?
     @State private var lastCompletion: Completion?
@@ -83,6 +84,11 @@ struct SituationsView: View {
                             ForEach(situations) { situation in
                                 row(situation, round: situation.round(in: histories[situation.id, default: []]))
                             }
+                            .onMove { source, destination in
+                                model.update {
+                                    $0.moveSituations(from: source, to: destination, archived: showArchive)
+                                }
+                            }
                         }
                     }
                     if overview != nil {
@@ -95,6 +101,7 @@ struct SituationsView: View {
                 }
                 .listStyle(.plain)
                 .rauchfreiList()
+                .environment(\.editMode, $editMode)
                 .overlay(alignment: .top) {
                     if overview != nil {
                         GeometryReader { geometry in
@@ -153,6 +160,18 @@ struct SituationsView: View {
                             Button { showArchive.toggle() } label: {
                                 Label(showArchive ? "Aktive Situationen" : "Archiv",
                                       systemImage: showArchive ? "list.bullet" : "archivebox")
+                            }
+                        }
+                    }
+                    if overview == nil {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                withAnimation(.snappy) {
+                                    editMode = editMode == .active ? .inactive : .active
+                                }
+                            } label: {
+                                Label(editMode == .active ? "Fertig" : "Sortieren",
+                                      systemImage: editMode == .active ? "checkmark" : "arrow.up.arrow.down")
                             }
                         }
                     }

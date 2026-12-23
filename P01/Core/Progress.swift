@@ -336,6 +336,42 @@ struct QuitProgress: Codable, Equatable {
         situations[index] = saved
     }
 
+    mutating func moveSituations(from source: IndexSet, to destination: Int, archived: Bool) {
+        Self.moveSubset(&situations, from: source, to: destination) { $0.archived == archived }
+    }
+
+    mutating func moveAids(from source: IndexSet, to destination: Int) {
+        aids = Self.moved(aids, from: source, to: destination)
+    }
+
+    mutating func moveRewards(from source: IndexSet, to destination: Int, in visibleIDs: Set<UUID>) {
+        Self.moveSubset(&rewards, from: source, to: destination) { visibleIDs.contains($0.id) }
+    }
+
+    private static func moveSubset<Element>(
+        _ elements: inout [Element],
+        from source: IndexSet,
+        to destination: Int,
+        matching: (Element) -> Bool
+    ) {
+        let visible = moved(elements.filter(matching), from: source, to: destination)
+        var iterator = visible.makeIterator()
+        elements = elements.map { element in
+            matching(element) ? (iterator.next() ?? element) : element
+        }
+    }
+
+    private static func moved<Element>(_ elements: [Element], from source: IndexSet, to destination: Int) -> [Element] {
+        let validSource = source.filter(elements.indices.contains)
+        guard !validSource.isEmpty else { return elements }
+        let movedElements = validSource.map { elements[$0] }
+        var result = elements.enumerated().compactMap { validSource.contains($0.offset) ? nil : $0.element }
+        let adjustedDestination = destination - validSource.filter { $0 < destination }.count
+        let insertion = min(max(0, adjustedDestination), result.count)
+        result.insert(contentsOf: movedElements, at: insertion)
+        return result
+    }
+
     @discardableResult
     mutating func startStreak(on date: Date, consumption: FormerConsumption? = nil, now: Date = .now) -> Bool {
         guard streakStartedAt == nil, date <= now, consumption?.isValid != false else { return false }

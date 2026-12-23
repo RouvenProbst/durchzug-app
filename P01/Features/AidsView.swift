@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AidsView: View {
     let model: AppProgress
+    @State private var editMode: EditMode = .inactive
     @State private var draft: Aid?
     @State private var pendingDelete: Aid?
 
@@ -59,11 +60,25 @@ struct AidsView: View {
                     }
                     .listRowBackground(RauchfreiDesign.surface)
                 }
+                .onMove { source, destination in
+                    model.update { $0.moveAids(from: source, to: destination) }
+                }
             }
             .rauchfreiList()
+            .environment(\.editMode, $editMode)
             .navigationTitle("Hilfsmittel")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        withAnimation(.snappy) {
+                            editMode = editMode == .active ? .inactive : .active
+                        }
+                    } label: {
+                        Label(editMode == .active ? "Fertig" : "Sortieren",
+                              systemImage: editMode == .active ? "checkmark" : "arrow.up.arrow.down")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: addAid) {
                         Label("Hilfsmittel anlegen", systemImage: "plus")
